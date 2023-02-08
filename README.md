@@ -3,6 +3,28 @@
 Travis: [![Build Status](https://travis-ci.org/GlobalArrays/ga.svg?branch=master)](https://travis-ci.org/GlobalArrays/ga)
 GH develop branch: [![Build Status](https://img.shields.io/endpoint.svg?url=https%3A%2F%2Factions-badge.atrox.dev%2FGlobalArrays%2Fga%2Fbadge%3Fref%3Ddevelop&style=flat)](https://actions-badge.atrox.dev/GlobalArrays/ga/goto?ref=develop) GH master branch: [![Build Status](https://img.shields.io/endpoint.svg?url=https%3A%2F%2Factions-badge.atrox.dev%2FGlobalArrays%2Fga%2Fbadge%3Fref%3Dmaster&style=flat)](https://actions-badge.atrox.dev/GlobalArrays/ga/goto?ref=master)
 
+This repository is a stripped down version of the Global Arrays toolkit,
+focusing primarily on the sparse-matrix capabilities being developed in GA. This
+repository can only be built using CMake and relies solely on the MPI-based
+runtimes developed under comex. Older runtimes in the armci directory are not
+available. This repository can be configured with the script
+
+```
+rm -rf CMake*
+
+cmake -DGA_RUNTIME:STRING="MPI_PROGRESS_RANK" \
+      -DCMAKE_INSTALL_PREFIX:STRING="/qfs/people/d3g293/aiams-sparse/build/install"
+\
+      -DCMAKE_BUILD_TYPE:STRING="ReleaseWithDebInfo" \
+      -DCMAKE_VERBOSE_MAKEFILE:BOOL=TRUE \
+      -DGA_TEST_NPROCS=5 \
+      ..
+```
+which builds GA with the progress ranks runtime. It will also build several test
+applications. Most of the tests are focused on solving Laplace's equation on the
+unit cube. This problem can easily be scaled up to represent a matrix with a
+dimension of over 100 million.
+
 ## Table of Contents
 
 * [DISCLAIMER](#disclaimer)

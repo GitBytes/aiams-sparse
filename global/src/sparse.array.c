@@ -2978,3 +2978,459 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
 }
 #undef SPRS_REAL_MATMAT_MULTIPLY_M
 #undef SPRS_COMPLEX_MATMAT_MULTIPLY_M
+
+#define SPRS_REAL_ACTIVATE_M(_type,_iptr,_jptr,_vptr,    \
+    _idx,_jdx,_vals)                                     \
+  {                                                      \
+    _type *_ptr = (_type*)_vptr;                         \
+    _type x, val;                                        \
+    for (i=ilo; i<=ihi; i++) {                           \
+      Integer ncols = _iptr[i+1-ilo]-_iptr[i-ilo];       \
+      for (j=0; j<ncols; j++) {                          \
+        _ptr[_iptr[i-ilo]+j] += *((_type*)bias);         \
+        val = _ptr[_iptr[i-ilo]+j];                      \
+        x = val<0.0?0.0:val>32.0?32.0:val;               \
+        if (x>0.0) {                                     \
+          _idx[total_vals] = i;                          \
+          _jdx[total_vals] = _jptr[_iptr[i-ilo]+j];      \
+          ((_type*)_vals)[total_vals] = x;               \
+          total_vals++;                                  \
+        }                                                \
+      }                                                  \
+    }                                                    \
+  }
+
+/**
+ * @param s_a sparse array handle
+ * @param bias constant value added to non-zero elements
+ * @param categories array containing indices of features from input that are
+ *                   still retained on output
+ * @param features number of features remaining in output array
+ */
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak wnga_sprs_array_activate_relu =  pnga_sprs_array_activate_relu
+#endif
+Integer pnga_sprs_array_activate_relu(Integer s_a, void *bias, void *categories,
+    void *features)
+{
+  Integer handle = s_a + GA_OFFSET;
+  Integer i, j, n, ncols, iproc;
+  Integer jdim = SPA[handle].jdim;
+  Integer idx_size = SPA[handle].idx_size;
+  void *vptr;
+  int64_t *ilptr=NULL, *jlptr=NULL;
+  int *iptr=NULL, *jptr=NULL;
+  Integer ilo, ihi;
+  Integer jlo, jhi;
+  Integer *idx, *jdx;
+  void *vals;
+  Integer total_vals;
+
+  ilo = SPA[handle].ilo;
+  ihi = SPA[handle].ihi;
+
+  /* allocate arrays to hold values after applying activation
+   * function */
+  total_vals = 0;
+  for (i=0; i<SPA[handle].nblocks; i++) total_vals += SPA[handle].blksize[i];
+  idx = (Integer*)malloc(total_vals*sizeof(Integer));
+  jdx = (Integer*)malloc(total_vals*sizeof(Integer));
+  vals = malloc(total_vals*SPA[handle].size);
+  /* loop over all non-zero blocks */
+  total_vals = 0;
+  for (n=0; n<SPA[handle].nblocks; n++) {
+    iproc = SPA[handle].blkidx[n];
+    pnga_sprs_array_column_distribution(s_a,iproc,&jlo,&jhi);
+    /* Apply bias to all non-zero values  and then apply activation
+     * function. If value is less than zero, then drop value from matrix */
+    if (idx_size == 4) {
+      pnga_sprs_array_access_col_block(s_a,iproc,&iptr,&jptr,&vptr);
+      if (vptr != NULL) {
+        if (SPA[handle].type == C_FLOAT) {
+          SPRS_REAL_ACTIVATE_M(float,iptr,jptr,vptr,idx,jdx,vals);
+        } else if (SPA[handle].type == C_DBL) {
+          SPRS_REAL_ACTIVATE_M(double,iptr,jptr,vptr,idx,jdx,vals);
+        }
+      }
+    } else {
+      pnga_sprs_array_access_col_block(s_a,iproc,&ilptr,&jlptr,&vptr);
+      if (vptr != NULL) {
+        if (SPA[handle].type == C_FLOAT) {
+          SPRS_REAL_ACTIVATE_M(float,ilptr,jlptr,vptr,idx,jdx,vals);
+        } else if (SPA[handle].type == C_DBL) {
+          SPRS_REAL_ACTIVATE_M(double,ilptr,jlptr,vptr,idx,jdx,vals);
+        }
+      }
+    }
+  }
+  /* Need to resort sparse array to handle new values. Start by reallocating
+   * global arrays containing sparse data */
+  pnga_destroy(SPA[handle].g_i);
+  pnga_destroy(SPA[handle].g_j);
+  pnga_destroy(SPA[handle].g_data);
+  pnga_destroy(SPA[handle].g_blk);
+  {
+    Integer longidx, iproc;
+    Integer idim, jdim;
+    Integer icnt, jcnt, ncnt, nrows;
+    Integer *row_nnz;
+    Integer *active;
+    Integer *compress;
+    Integer *list, *top, *count;
+    int64_t *offset, *row_info;
+    Integer nproc = pnga_pgroup_nnodes(SPA[handle].grp);
+    Integer me = pnga_pgroup_nodeid(SPA[handle].grp);
+    Integer *totals;
+    Integer total;
+    Integer *map;
+    char op[4];
+    int *isdx, *jsdx;
+    int64_t *ildx, *jldx;
+    Integer max_nnz;
+    Integer lo, hi, ld;
+    Integer irow, elemsize;
+    Integer one = 1;
+    /* set variable that distinguishes between long and ints for indices */
+    if (SPA[handle].idx_size == sizeof(int64_t)) {
+      longidx = 1;
+    } else {
+      longidx = 0;
+    }
+    /* calculate number of active features */
+    idim = SPA[handle].idim;
+    jdim = SPA[handle].jdim;
+    active = (Integer*)malloc(jdim*sizeof(Integer));
+    compress = (Integer*)malloc(jdim*sizeof(Integer));
+    for (i=0; i<jdim; i++) {
+      active[i] = -1;
+      compress[i] = -1;
+    }
+    for (i=0; i<total_vals; i++) {
+      active[idx[i]] = 1;
+    }
+    strcpy(op,"max");
+    if (sizeof(Integer) == 4) {
+      pnga_pgroup_gop(SPA[handle].grp,C_INT,active,jdim,op);
+    } else {
+      pnga_pgroup_gop(SPA[handle].grp,C_LONG,active,jdim,op);
+    }
+    /* calculate compression array */
+    j=0;
+    for (i=0; i<jdim; i++) {
+      if (active[i] > 0) {
+        compress[i] = j;
+        j++;
+      }
+    }
+    /* remap all old column indices to new indices */
+    for (i=0; i<total_vals; i++) {
+      idx[i] = compress[idx[i]];
+    }
+
+    /* get total number of non-zeros on each processor */
+    totals = (Integer*)malloc(nproc*sizeof(Integer));
+    for (i=0; i<nproc; i++) totals[i] = 0;
+    totals[me] = total_vals;
+    strcpy(op,"+");
+    if (sizeof(Integer) == 4) {
+      pnga_pgroup_gop(SPA[handle].grp,C_INT,totals,nproc,op);
+    } else {
+      pnga_pgroup_gop(SPA[handle].grp,C_LONG,totals,nproc,op);
+    }
+    /* reassemble array. At this point there is a complete set
+     * of new values after applying the activation function.
+     * These need to be stored in appropriate column blocks*/
+    elemsize = SPA[handle].size;
+    map = (Integer*)malloc(nproc*sizeof(Integer));
+    /* calculate map array */
+    map[0] = 1;
+    total = totals[0];
+    for (i=1; i<nproc; i++) {
+      map[i] = map[i-1]+totals[i-1];
+      total += totals[i];
+    }
+    SPA[handle].g_data = pnga_create_handle();
+    pnga_set_data(SPA[handle].g_data,one,&total,SPA[handle].type);
+    pnga_set_irreg_distr(SPA[handle].g_data,map,&nproc);
+    pnga_allocate(SPA[handle].g_data);
+    SPA[handle].g_j = pnga_create_handle();
+    if (idx_size == 4) {
+      pnga_set_data(SPA[handle].g_j,one,&total,C_LONG);
+    } else {
+      pnga_set_data(SPA[handle].g_j,one,&total,C_INT);
+    }
+    pnga_set_irreg_distr(SPA[handle].g_j,map,&nproc);
+    pnga_allocate(SPA[handle].g_j);
+
+    list = (Integer*)malloc(total_vals*sizeof(Integer));
+
+    /* Create global array to store information on sparse blocks */
+    {
+      Integer dims[3], chunk[3];
+      Integer three = 3;
+      Integer g_blk;
+      dims[0] = 6;
+      dims[1] = nproc;
+      dims[2] = nproc;
+      chunk[0] = 6;
+      chunk[1] = -1;
+      chunk[2] = -1;
+      g_blk = pnga_create_handle();
+      pnga_set_pgroup(g_blk,SPA[handle].grp);
+      pnga_set_data(g_blk,three,dims,C_LONG);
+      pnga_set_chunk(g_blk,chunk);
+      pnga_allocate(g_blk);
+      SPA[handle].g_blk = g_blk;
+      row_info = (int64_t*)malloc(6*nproc*sizeof(int64_t));
+    }
+
+    /* start sorting everything into column blocks */
+    count = (Integer*)malloc(nproc*sizeof(Integer));
+    top = (Integer*)malloc(nproc*sizeof(Integer));
+    offset = (int64_t*)malloc(nproc*sizeof(int64_t));
+    for (i=0; i<nproc; i++) {
+      count[i] = 0;
+      top[i] = -1;
+      offset[i] = -1;
+    }
+    for (i=0; i<total_vals; i++) {
+      iproc = (((Integer)jdx[i])*nproc)/jdim;
+      if (iproc >= nproc) iproc = nproc-1;
+      count[iproc]++;
+      list[i] = top[iproc];
+      top[iproc] = i;
+    }
+    /* find out how many column blocks have data */
+    ncnt = 0;
+    for (i=0; i<nproc; i++)
+      if (count[i] > 0) ncnt++;
+    free(SPA[handle].blkidx);
+    free(SPA[handle].offset);
+    free(SPA[handle].blksize);
+    SPA[handle].nblocks = ncnt;
+    if (ncnt > 0) SPA[handle].blkidx = (Integer*)malloc(ncnt*sizeof(Integer));
+    if (ncnt > 0) SPA[handle].offset = (Integer*)malloc(ncnt*sizeof(Integer));
+    if (ncnt > 0) SPA[handle].blksize = (Integer*)malloc(ncnt*sizeof(Integer));
+    /* allocate local buffers to sort everything into column blocks */
+    SPA[handle].val = malloc(total_vals*SPA[handle].size);
+    SPA[handle].idx = malloc(total_vals*sizeof(Integer));
+    SPA[handle].jdx = malloc(total_vals*sizeof(Integer));
+
+    ncnt = 0;
+    icnt = 0;
+    for (i=0; i<nproc; i++) {
+      Integer j = top[i];
+      if (j >= 0) {
+        char* vbuf = SPA[handle].val;
+        Integer* ibuf = SPA[handle].idx;
+        Integer* jbuf = SPA[handle].jdx;
+        SPA[handle].blkidx[ncnt] = i;
+        /* copy values from global array to local buffers */
+        SPA[handle].blksize[ncnt] = 0;
+        if (longidx) {
+          while(j >= 0) {
+            if (icnt >= total_vals) {
+              printf("p[%ld] ICNT: %ld exceeds NVALS: %ld\n",me,icnt,total_vals);
+            }
+            memcpy(((char*)vbuf+icnt*elemsize),(vals+j*elemsize),(size_t)elemsize);
+            ibuf[icnt] = idx[j];
+            jbuf[icnt] = jdx[j];
+            j = list[j];
+            SPA[handle].blksize[ncnt]++;
+            icnt++;
+          }
+        }
+        ncnt++;
+      }
+    }
+    free(count);
+    free(top);
+    /* Values have all been sorted into column blocks within the row block. Now
+     * need to sort them by row. */
+    nrows = SPA[handle].ihi - SPA[handle].ilo + 1;
+    /* Calculate number of row values that will need to be stored. Add an
+     * extra row to account for the total number of rows in the column block */
+    for (i=0; i<nproc; i++) {
+      offset[i] = 0;
+      map[i] = 0;
+    }
+    offset[me] = (nrows+1)*SPA[handle].nblocks;
+    pnga_pgroup_gop(SPA[handle].grp,C_LONG,offset,nproc,op);
+    /* Construct g_i */
+    map[0] = 1;
+    total_vals = offset[0];
+    for (i=1; i<nproc; i++) {
+      map[i] = map[i-1] + offset[i-1];
+      total_vals += offset[i];
+    }
+    SPA[handle].g_i = pnga_create_handle();
+    if (longidx) {
+      pnga_set_data(SPA[handle].g_i,one,&total_vals,C_LONG);
+    } else {
+      pnga_set_data(SPA[handle].g_i,one,&total_vals,C_INT);
+    }
+    pnga_set_irreg_distr(SPA[handle].g_i,map,&nproc);
+    pnga_allocate(SPA[handle].g_i);
+    pnga_distribution(SPA[handle].g_i,me,&lo,&hi);
+    if (longidx) {
+      pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&ildx,&ld);
+    } else {
+      pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&isdx,&ld);
+    }
+    /* Bin up elements by row index for each column block */
+    count = (Integer*)malloc(nrows*sizeof(Integer));
+    top = (Integer*)malloc(nrows*sizeof(Integer));
+    ncnt = 0;
+    icnt = 0;
+    jcnt = 0;
+    row_nnz = (Integer*)malloc(nrows*sizeof(Integer));
+    for (i=0; i<nrows; i++) row_nnz[i] = 0;
+    for (i=0; i<SPA[handle].nblocks; i++) {
+      char *vptr = vals+ncnt*SPA[handle].size;
+      Integer *ibuf = SPA[handle].idx + ncnt;
+      Integer *jbuf = SPA[handle].jdx + ncnt;
+      for (j=0; j<nrows; j++) {
+        top[j] = -1;
+        count[j] = 0;
+      }
+      icnt = 0;
+      for (j=0; j<SPA[handle].blksize[i]; j++) {
+        irow = ibuf[j]-SPA[handle].ilo;
+        if (irow < 0 || irow >= nrows) {
+          printf("p[%ld] (assemble) irow: %ld out of bounds: %ld\n",me,irow,nrows);
+        }
+        list[j] = top[irow];
+        top[irow] = j;
+        count[irow]++;
+        icnt++;
+      }
+      /* copy elements back into  global arrays after sorting by row index.
+       * Offset values in g_i are relative to the start of the column block.
+       */
+      icnt = 0;
+      char *vbuf = (char*)SPA[handle].val+ncnt*SPA[handle].size;
+      if (longidx) {
+        for (j=0; j<nrows; j++) {
+          irow = top[j];
+          (ildx+i*(nrows+1))[j] = (int64_t)icnt;
+          while (irow >= 0) {
+            jldx[jcnt] = (int64_t)jbuf[irow];
+            memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
+            irow = list[irow];
+            icnt++;
+            jcnt++;
+            row_nnz[j]++;
+          }
+        }
+        if (icnt > 0) (ildx+i*(nrows+1))[nrows] = (int64_t)icnt;
+      } else {
+        for (j=0; j<nrows; j++) {
+          irow = top[j];
+          (isdx+i*(nrows+1))[j] = (int)icnt;
+          while (irow >= 0) {
+            jsdx[jcnt] = (int)jbuf[irow];
+            memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
+            irow = list[irow];
+            icnt++;
+            jcnt++;
+            row_nnz[j]++;
+          }
+        }
+        if (icnt > 0) (isdx+i*(nrows+1))[nrows] = (int)icnt;
+      }
+      SPA[handle].offset[i] = ncnt;
+      ncnt += SPA[handle].blksize[i];
+    }
+
+    /* Find maximum number of non-zeros per row on this processors */
+    max_nnz = 0;
+    for (i=0; i<nrows; i++) {
+      if (max_nnz < (int64_t)row_nnz[i]) max_nnz = (int64_t)row_nnz[i];
+    }
+    free(row_nnz);
+    pnga_pgroup_gop(SPA[handle].grp,C_LONG,&max_nnz,1,"max");
+    SPA[handle].max_nnz = (Integer)max_nnz;
+    free(SPA[handle].val);
+    free(SPA[handle].idx);
+    free(SPA[handle].jdx);
+    SPA[handle].val = NULL;
+    SPA[handle].idx = NULL;
+    SPA[handle].jdx = NULL;
+    /* set up g_blk */
+    for (i=0; i<nproc; i++) {
+      Integer jbot, jtop;
+      int iblk;
+      /* find offset for row block on this processor
+       * in g_j (should be the same for g_data */
+      pnga_distribution(SPA[handle].g_j,me,&jbot,&jtop);
+
+      /* calculate column limits for processor i */
+      jlo = (SPA[handle].jdim*i)/nproc;
+      while ((jlo*nproc)/jdim < i) {
+        jlo++;
+      }
+      while ((jlo*nproc)/jdim > i) {
+        jlo--;
+      }
+      if (i < nproc-1) {
+        jhi = (SPA[handle].jdim*(i+1))/nproc;
+        while ((jhi*nproc)/jdim < i+1) {
+          jhi++;
+        }
+        while ((jhi*nproc)/jdim > i+1) {
+          jhi--;
+        }
+        jhi--;
+      } else {
+        jhi = SPA[handle].jdim-1;
+      }
+      /* set indices to unit based indexing */
+      jlo++;
+      jhi++;
+      /* find index for block in blksize and offset arrays */
+      iblk = -1;
+      for (j=0; j<SPA[handle].nblocks; j++) {
+        if (SPA[handle].blkidx[j] == i) {
+          iblk = j;
+          break;
+        }
+      }
+      if (iblk != -1) {
+        /* block has data */
+        row_info[i*6  ] = SPA[handle].ilo+1;
+        row_info[i*6+1] = SPA[handle].ihi+1;
+        row_info[i*6+2] = jlo;
+        row_info[i*6+3] = jhi;
+        row_info[i*6+4] = jbot+SPA[handle].offset[iblk];
+        row_info[i*6+5] = row_info[i*6+4]+SPA[handle].blksize[iblk]-1;
+      } else {
+        /* block contains no data */
+        row_info[i*6  ] = 0;
+        row_info[i*6+1] = 0;
+        row_info[i*6+2] = 0;
+        row_info[i*6+3] = 0;
+        if (i == 0) {
+          row_info[4] = 1;
+          row_info[5] = 0;
+        } else {
+          row_info[i*6+4] = row_info[(i-1)*6+4]+1;
+          row_info[i*6+5] = row_info[i*6+4]-1;
+        }
+      }
+    }
+    free(active);
+    free(compress);
+    free(totals);
+    free(map);
+    free(list);
+    free(row_info);
+    free(offset);
+    free(count);
+    free(top);
+  }
+  /* Clean up utility arrays */
+  free(vals);
+  free(idx);
+  free(jdx);
+}
+#undef SPRS_REAL_ACTIVATE

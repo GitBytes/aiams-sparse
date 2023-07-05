@@ -279,6 +279,7 @@ if(ENABLE_TESTS)
   # turn testing on
   enable_testing()
   add_subdirectory(global/testing)
+  add_subdirectory(global/c++)
 endif()
 
 

@@ -3785,3 +3785,23 @@ int NGA_Sprs_array_matmat_multiply(int s_a, int s_b)
   Integer sb = (Integer)s_b;
   return (int)wnga_sprs_array_matmat_multiply(sa, sb);
 }
+
+int NGA_Sprs_array_activate_ReLU(int s_a, void *bias, int **categories,
+    int *features)
+{
+  void **tcategories = (void**)categories;
+  void **tfeatures = (void**)features;
+  int sa = (int)s_a;
+  return (int)wnga_sprs_array_activate_relu(sa, bias, tcategories,
+      tfeatures);
+}
+
+int NGA_Sprs_array_activate_ReLU64(int s_a, void *bias, int64_t **categories,
+    int64_t *features)
+{
+  void **tcategories = (void**)categories;
+  void **tfeatures = (void**)features;
+  int sa = (int)s_a;
+  return (int)wnga_sprs_array_activate_relu(sa, bias, tcategories,
+      tfeatures);
+}

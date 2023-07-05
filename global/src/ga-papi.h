@@ -415,4 +415,6 @@ extern void pnga_sprs_array_shift_diag(Integer s_a, void *shift);
 extern logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     void **idx, void **jdx, void **data, Integer *ilo, Integer *ihi,
     Integer *jlo, Integer *jhi);
+extern logical pnga_sprs_array_activate_relu(Integer s_a, void *bias,
+    void **categories, void *features);
 #endif /* PAPI_H_ */

@@ -57,10 +57,10 @@ double kernel_spmm(INDPREC l) {
   printf("p[%d] (kernel_spmm) Got to 2\n",GA_Nodeid());
   if (l>0) NGA_Sprs_array_destroy(nextfeat_s);
 
-  if (l==0) {
-    NGA_Sprs_array_export(weight_matrices[l], "weights.csr");
-    NGA_Sprs_array_export(currfeat_s, "features.csr");
-  }
+//  if (l==0) {
+//    NGA_Sprs_array_export(weight_matrices[l], "weights.csr");
+//    NGA_Sprs_array_export(currfeat_s, "features.csr");
+//  }
   double t0 = GA_Wtime();
    // multiply weight matrix by feature matrix, apply constant bias and then
    // apply ReLU activation function
@@ -146,6 +146,7 @@ int main(int argc, char* argv[]) {
 
     dataset = (char*)inputFileName.c_str();
     if (me == 0) {
+      std::cout << "Number of processors: "<< GA_Nnodes() << std::endl;
       std::cout << "Input data path: " << dataset << std::endl;
       std::cout << "#Neurons: " << neuron << std::endl;
       std::cout << "#Layers: " << layer << std::endl;

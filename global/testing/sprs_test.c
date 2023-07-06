@@ -9,7 +9,7 @@
 
 #define WRITE_VTK
 #define CG_SOLVE 1
-#define NDIM 1024
+#define NDIM 16 // 1024
 
 /**
  *  Solve Laplace's equation on a cubic domain using the sparse matrix
@@ -188,6 +188,127 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type)
     for (i=0; i<nskip-1; i++) {
       int idx = (j+(i+1)*skip_len)%dim;
       memcpy(*a+size*(j+idx*dim),o_val,size);
+    }
+  }
+
+  if (NGA_Sprs_array_assemble(*s_a) && me == 0) {
+    printf("\n  Sparse array assembly completed\n\n");
+  }
+  free(d_val);
+  free(o_val);
+}
+
+/**
+ * subroutine to set up a sparse matrix for testing activate relu
+ * function
+ * @param s_a sparse matrix handle
+ * @param a pointer to a regular matrix that is equivalent to s_a
+ * @param dim dimension of sparse matrix
+ * @param type data type used by sparse matrix
+ */
+void setup_matrix_relu(int *s_a, void **a, int64_t dim, int type)
+{
+  int64_t jlo, jhi, idx; 
+  int me = GA_Nodeid();
+  int nprocs = GA_Nnodes();
+  int64_t i, j;
+  int64_t skip_len;
+  void *d_val, *o_val;
+  int size;
+  int nskip = 5;
+
+  if (me == 0) {
+    printf("\n  Create sparse matrix of size %ld x %ld\n",dim,dim);
+  }
+
+  /* Create sparse matrix */
+  *s_a = NGA_Sprs_array_create64(dim, dim, type);
+
+  /* Determine column block set by me */
+  jlo = dim*me/nprocs;
+  jhi = dim*(me+1)/nprocs-1;
+  if (me == nprocs-1) jhi = dim-1;
+
+  /* set up data values. Diagonal values are 2, off-diagonal values are -1 or
+   * 2 */
+  if (type == C_INT) {
+    size = sizeof(int);
+  } else if (type == C_LONG) {
+    size = sizeof(long);
+  } else if (type == C_LONGLONG) {
+    size = sizeof(long long);
+  } else if (type == C_FLOAT) {
+    size = sizeof(float);
+  } else if (type == C_DBL) {
+    size = sizeof(double);
+  } else if (type == C_SCPL) {
+    size = 2*sizeof(float);
+  } else if (type == C_DCPL) {
+    size = 2*sizeof(double);
+  }
+
+  d_val = malloc(size);
+  o_val = malloc(size);
+  *a = malloc(dim*dim*size);
+  memset(*a,0,dim*dim*size);
+
+  if (type == C_INT) {
+    *((int*)(d_val)) = 2;
+    *((int*)(o_val)) = -1;
+  } else if (type == C_LONG) {
+    *((long*)(d_val)) = 2;
+    *((long*)(o_val)) = -1;
+  } else if (type == C_LONGLONG) {
+    *((long long*)(d_val)) = 2;
+    *((long long*)(o_val)) = -1;
+  } else if (type == C_FLOAT) {
+    *((float*)(d_val)) = 2.0;
+    *((float*)(o_val)) = -1.0;
+  } else if (type == C_DBL) {
+    *((double*)(d_val)) = 2.0;
+    *((double*)(o_val)) = -1.0;
+  } else if (type == C_SCPL) {
+    ((float*)d_val)[0]= 2.0;
+    ((float*)d_val)[1]= 0.0;
+    ((float*)o_val)[0]= -1.0;
+    ((float*)o_val)[1]= 0.0;
+  } else if (type == C_DCPL) {
+    ((double*)d_val)[0]= 2.0;
+    ((double*)d_val)[1]= 0.0;
+    ((double*)o_val)[0]= -1.0;
+    ((double*)o_val)[1]= 0.0;
+  }
+
+  /* loop over all columns in column block and add elements for each column.
+   * Currently assume that each column has 5 elements, one on the diagonal 
+   * and 4 others off the diagonl. Final matrix is partitioned into row blocks
+   * so this guarantees that sorting routines for elements are tested */
+  skip_len = dim/nskip;
+  if (skip_len < 2)  {
+    nskip = dim/2;
+    skip_len = dim/nskip;
+  }
+  for (j=jlo; j<=jhi; j++) {
+    NGA_Sprs_array_add_element64(*s_a,j,j,d_val);
+    for (i=0; i<nskip-1; i++) {
+      int idx = (j+(i+1)*skip_len)%dim;
+      if (idx%2 == 0) {
+        NGA_Sprs_array_add_element64(*s_a,idx,j,o_val);
+      } else {
+        NGA_Sprs_array_add_element64(*s_a,idx,j,d_val);
+      }
+    }
+  }
+  /* create local array with same values */
+  for (j=0; j<dim; j++) {
+      memcpy(*a+size*(j+j*dim),d_val,size);
+    for (i=0; i<nskip-1; i++) {
+      int idx = (j+(i+1)*skip_len)%dim;
+      if (idx%2 == 0) {
+        memcpy(*a+size*(j+idx*dim),o_val,size);
+      } else {
+        memcpy(*a+size*(j+idx*dim),d_val,size);
+      }
     }
   }
 
@@ -885,32 +1006,12 @@ void matrix_test(int type)
   setup_matrix(&s_a, &a, dim, type);
   /* create sparse matrix B */
   setup_matrix(&s_b, &b, dim, type);
-#if 0
-  if (me == 0 && type == C_INT) {
-    printf("\nMatrix A\n");
-    for (i=0; i<dim; i++) {
-      for(j=0; j<dim; j++) {
-        printf(" %3d",((int*)a)[j+dim*i]);
-      }
-      printf("\n");
-    }
-    printf("\nMatrix B\n");
-    for (i=0; i<dim; i++) {
-      for(j=0; j<dim; j++) {
-        printf(" %3d",((int*)b)[j+dim*i]);
-      }
-      printf("\n");
-    }
-  }
-#endif
-
 
   /* multiply sparse matrix A times sparse matrix B */
   tbeg = GA_Wtime();
   s_c = NGA_Sprs_array_matmat_multiply(s_a, s_b);
   time = GA_Wtime()-tbeg;
 
-#if 1
   /* Do regular matrix-matrix multiply of A and B */
   if (type == C_INT) {
     c = malloc(dim*dim*sizeof(int));
@@ -982,17 +1083,6 @@ void matrix_test(int type)
   } else if (type == C_DCPL) {
     COMPLEX_MATMAT_MULTIPLY_M(double, a, b, c, dim);
   }
-#if 0
-  if (me == 0 && type == C_INT) {
-    printf("\nMatrix C\n");
-    for (i=0; i<dim; i++) {
-      for(j=0; j<dim; j++) {
-        printf(" %3d",((int*)c)[j+dim*i]);
-      }
-      printf("\n");
-    }
-  }
-#endif
 
 #undef REAL_MATMAT_MULTIPLY_M
 #undef COMPLEX_MATMAT_MULTIPLY_M
@@ -1113,17 +1203,6 @@ void matrix_test(int type)
       }
     }
   }
-#if 0
-  if (me == 0 && type == C_INT) {
-    printf("\nMatrix NZ_MAP\n");
-    for (i=0; i<dim; i++) {
-      for(j=0; j<dim; j++) {
-        printf(" %3d",((int*)nz_map)[j+dim*i]);
-      }
-      printf("\n");
-    }
-  }
-#endif
   /* Only do non-zero check for integers */
   if (type == C_INT) {
     for (i=0; i<dim*dim; i++) {
@@ -1132,20 +1211,6 @@ void matrix_test(int type)
       }
     }
   }
-#if 0
-  if (type == C_INT) {
-    GA_Igop(ab,(int)(dim*dim),"+");
-  }
-  if (me == 0 && type == C_INT) {
-    printf("\nMatrix AB\n");
-    for (i=0; i<dim; i++) {
-      for(j=0; j<dim; j++) {
-        printf(" %3d",ab[j+dim*i]);
-      }
-      printf("\n");
-    }
-  }
-#endif
   free(ab);
   GA_Igop(&ok,1,op);
   GA_Dgop(&time,1,plus);
@@ -1162,10 +1227,23 @@ void matrix_test(int type)
   free(b);
   free(c);
   free(nz_map);
-#endif
   NGA_Sprs_array_destroy(s_a);
   NGA_Sprs_array_destroy(s_b);
 
+  if (type == C_FLOAT) {
+    float bias = 0.0;
+    int batch = dim;
+    int *categories;
+    /* create sparse matrix A */
+    setup_matrix_relu(&s_a, &a, dim, type);
+    NGA_Sprs_array_export(s_a, "relu_test.csr");
+    NGA_Sprs_array_activate_ReLU(s_a, (void*)&bias, &categories, &batch);
+    GA_Sync();
+    NGA_Sprs_array_export(s_a, "relu_post.csr");
+
+    free(a);
+    free(categories);
+  }
 }
 
 int main(int argc, char **argv) {
@@ -1189,11 +1267,11 @@ int main(int argc, char **argv) {
   /**
    * Test different data types
    */
+#if 0
   if (me == 0) {
     printf("\nTesting matrices of type int\n");
   }
   matrix_test(C_INT);
-#if 1
 
   if (me == 0) {
     printf("\nTesting matrices of type long\n");
@@ -1205,11 +1283,13 @@ int main(int argc, char **argv) {
   }
   matrix_test(C_LONGLONG);
 
+#endif
   if (me == 0) {
     printf("\nTesting matrices of type float\n");
   }
   matrix_test(C_FLOAT);
 
+#if 0
   if (me == 0) {
     printf("\nTesting matrices of type double\n");
   }

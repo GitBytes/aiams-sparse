@@ -2122,7 +2122,6 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     lo[0] = params[4];
     hi[0] = params[5];
     ld[0] = 1;
-    printf("p[%ld] (get_block) Got to 1 lo: %ld hi: %ld\n",pnga_nodeid(),lo[0],hi[0]);
     pnga_get(SPA[hdl].g_j,lo,hi,*jdx,ld);
     pnga_get(SPA[hdl].g_data,lo,hi,*data,ld);
     /* find block index corresponding to icol */
@@ -2139,7 +2138,6 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     pnga_distribution(SPA[hdl].g_i,irow,&offset,&dummy);
     lo[0] = offset+index*(*ihi-*ilo+2);
     hi[0] = offset+(index+1)*(*ihi-*ilo+2)-1;
-    printf("p[%ld] (get_block) Got to 2 lo: %ld hi: %ld\n",pnga_nodeid(),lo[0],hi[0]);
     pnga_get(SPA[hdl].g_i,lo,hi,*idx,ld);
     /*
     printf("p[%ld] row offsets in get_block for block: %ld icol %ld\n",
@@ -2510,8 +2508,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       Integer ilo_a, ihi_a, jlo_a, jhi_a;
       Integer ilo_b, ihi_b, jlo_b, jhi_b;
       Integer jlen;
-      printf("p[%ld] (matmat_multiply) calling get_block m: %ld l: %ld and l: %ld n: %ld\n",me,
-          me,l,l,n);
       if (!pnga_sprs_array_get_block(s_a, me, l, &iptr, &jptr,
             &data_a, &ilo_a, &ihi_a, &jlo_a, &jhi_a)) continue;
       idx_a = (Integer*)iptr;
@@ -2525,7 +2521,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       */
       if (!pnga_sprs_array_get_block(s_b, l, n, &iptr, &jptr,
             &data_b, &ilo_b, &ihi_b, &jlo_b, &jhi_b)) continue;
-      printf("p[%ld] (matmat_multiply) completed get block\n",me);
       idx_b = (Integer*)iptr;
       jdx_b = (Integer*)jptr;
       /*
@@ -3045,8 +3040,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
   idx = (Integer*)malloc(total_vals*sizeof(Integer));
   jdx = (Integer*)malloc(total_vals*sizeof(Integer));
   vals = malloc(total_vals*SPA[handle].size);
-  printf("p[%d] (activate_relu) Got to 1 total_vals: %d\n",pnga_nodeid(),
-      (int)total_vals);
   /* loop over all non-zero blocks */
   total_vals = 0;
   for (n=0; n<SPA[handle].nblocks; n++) {
@@ -3164,7 +3157,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
   pnga_destroy(SPA[handle].g_j);
   pnga_destroy(SPA[handle].g_data);
   pnga_destroy(SPA[handle].g_blk);
-  printf("p[%d] (activate_relu) Got to 2 total_vals: %d\n",pnga_nodeid(),(int)total_vals);
   {
     Integer longidx, iproc;
     Integer idim, jdim;
@@ -3226,7 +3218,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     for (i=0; i<total_vals; i++) {
       idx[i] = compress[idx[i]];
     }
-  printf("p[%d] (activate_relu) Got to 3 jcnt: %d\n",pnga_nodeid(),(int)jcnt);
 
     if (longidx) {
       *((int64_t*)features) = jcnt;
@@ -3249,24 +3240,17 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }
     }
     jdim = jcnt;
-  printf("p[%d] (activate_relu) Got to 4 jcnt: %d\n",pnga_nodeid(),(int)jcnt);
 
     /* get total number of non-zeros on each processor */
     totals = (Integer*)malloc(nproc*sizeof(Integer));
     for (i=0; i<nproc; i++) totals[i] = 0;
-  printf("p[%d] (activate_relu) Got to 4a nproc: %d\n",pnga_nodeid(),(int)nproc);
     totals[me] = total_vals;
     strcpy(op,"+");
-  printf("p[%d] (activate_relu) Got to 4b\n",pnga_nodeid());
     if (sizeof(Integer) == 4) {
-  printf("p[%d] (activate_relu) Got to 4c\n",pnga_nodeid());
       pnga_pgroup_gop(SPA[handle].grp,C_INT,totals,nproc,op);
     } else {
-  printf("p[%d] (activate_relu) Got to 4d op: (%s) grp: %d\n",pnga_nodeid(),op,
-      SPA[handle].grp);
       pnga_pgroup_gop(SPA[handle].grp,C_LONG,totals,nproc,op);
     }
-  printf("p[%d] (activate_relu) Got to 4e\n",pnga_nodeid());
     /* reassemble array. At this point there is a complete set
      * of new values after applying the activation function.
      * These need to be stored in appropriate column blocks*/
@@ -3275,22 +3259,14 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     /* calculate map array */
     map[0] = 1;
     total = totals[0];
-  printf("p[%d] (activate_relu) Got to 4f\n",pnga_nodeid());
     for (i=1; i<nproc; i++) {
       map[i] = map[i-1]+totals[i-1];
       total += totals[i];
-  printf("p[%d] (activate_relu) Got to 4g map[%d]: %d\n",pnga_nodeid(),(int)i,(int)map[i]);
     }
-  printf("p[%d] (activate_relu) Got to 4h total: %d\n",pnga_nodeid(),(int)total);
     SPA[handle].g_data = pnga_create_handle();
-  printf("p[%d] (activate_relu) Got to 4h_1\n",pnga_nodeid());
     pnga_set_data(SPA[handle].g_data,one,&total,SPA[handle].type);
-  printf("p[%d] (activate_relu) Got to 4h_2 one: %d map[0]: %d\n",
-      pnga_nodeid(),(int)one,(int)map[0]);
     pnga_set_irreg_distr(SPA[handle].g_data,map,&nproc);
-  printf("p[%d] (activate_relu) Got to 4h_3\n",pnga_nodeid());
     if (!pnga_allocate(SPA[handle].g_data)) return 0;
-  printf("p[%d] (activate_relu) Got to 4i\n",pnga_nodeid());
     SPA[handle].g_j = pnga_create_handle();
     if (idx_size == 4) {
       pnga_set_data(SPA[handle].g_j,one,&total,C_INT);
@@ -3299,10 +3275,8 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     }
     pnga_set_irreg_distr(SPA[handle].g_j,map,&nproc);
     if (!pnga_allocate(SPA[handle].g_j)) return 0;
-  printf("p[%d] (activate_relu) Got to 4j\n",pnga_nodeid());
 
     list = (Integer*)malloc(total_vals*sizeof(Integer));
-  printf("p[%d] (activate_relu) Got to 4k total_vals: %d\n",pnga_nodeid(),(int)total_vals);
 
     /* Create global array to store information on sparse blocks */
     {
@@ -3323,7 +3297,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       SPA[handle].g_blk = g_blk;
       row_info = (int64_t*)malloc(6*nproc*sizeof(int64_t));
     }
-  printf("p[%d] (activate_relu) Got to 5\n",pnga_nodeid());
 
     /* start sorting everything into column blocks */
     count = (Integer*)malloc(nproc*sizeof(Integer));
@@ -3356,7 +3329,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     SPA[handle].val = malloc(total_vals*SPA[handle].size);
     SPA[handle].idx = malloc(total_vals*sizeof(Integer));
     SPA[handle].jdx = malloc(total_vals*sizeof(Integer));
-  printf("p[%d] (activate_relu) Got to 6 totalvals: %d\n",pnga_nodeid(),(int)total_vals);
 
     ncnt = 0;
     icnt = 0;
@@ -3389,8 +3361,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     }
     free(count);
     free(top);
-  printf("p[%d] (activate_relu) Got to 7 icnt: %d nblocks: %d\n",pnga_nodeid(),
-      (int)icnt,(int)SPA[handle].nblocks);
     /* Values have all been sorted into column blocks within the row block. Now
      * need to sort them by row. */
     nrows = SPA[handle].ihi - SPA[handle].ilo + 1;
@@ -3424,11 +3394,9 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&isdx,&ld);
     }
     pnga_distribution(SPA[handle].g_j,me,&lo,&hi);
-    printf("p[%d] Got to 7a lo: %d hi: %d\n",pnga_nodeid(),(int)lo,(int)hi);
     if (longidx) {
       jldx = NULL;
       pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jldx,&ld);
-    printf("p[%d] Got to 7b jldx: %p\n",pnga_nodeid(),jldx);
     } else {
       pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jsdx,&ld);
     }
@@ -3441,9 +3409,7 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     icnt = 0;
     jcnt = 0;
     row_nnz = (Integer*)malloc(nrows*sizeof(Integer));
-  printf("p[%d] (activate_relu) Got to 8 nrows: %d\n",pnga_nodeid(),(int)nrows);
     for (i=0; i<nrows; i++) row_nnz[i] = 0;
-  printf("p[%d] (activate_relu) Got to 8a\n",pnga_nodeid());
     for (i=0; i<SPA[handle].nblocks; i++) {
       char *vptr = vals+ncnt*SPA[handle].size;
       Integer *ibuf = SPA[handle].idx + ncnt;
@@ -3461,7 +3427,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
         top[irow] = j;
         count[irow]++;
       }
-  printf("p[%d] (activate_relu) Got to 8b block: %d\n",pnga_nodeid(),(int)i);
       /* copy elements back into  global arrays after sorting by row index.
        * Offset values in g_i are relative to the start of the column block.
        */
@@ -3472,9 +3437,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
           irow = top[j];
           (ildx+i*(nrows+1))[j] = (int64_t)icnt;
           while (irow >= 0) {
-            if (jcnt > hi-lo) {
-              printf("p[%d] (activate_relu) Got to 8c jcnt: %d\n",pnga_nodeid(),(int)jcnt);
-            }
             jldx[jcnt] = (int64_t)jbuf[irow];
             memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
 //            printf("p[%d] SORT i: %d j: %d val: %f icnt: %d jcnt: %d\n",
@@ -3502,11 +3464,9 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
         }
         if (icnt > 0) (isdx+i*(nrows+1))[nrows] = (int)icnt;
       }
-  printf("p[%d] (activate_relu) Got to 8d block: %d\n",pnga_nodeid(),(int)i);
       SPA[handle].offset[i] = ncnt;
       ncnt += SPA[handle].blksize[i];
     }
-  printf("p[%d] (activate_relu) Got to 9\n",pnga_nodeid());
 
     /* Find maximum number of non-zeros per row on this processors */
     max_nnz = 0;
@@ -3599,7 +3559,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       pnga_pgroup_sync(SPA[handle].grp);
       /* pnga_print(g_blk); */
     }
-  printf("p[%d] (activate_relu) Got to 10\n",pnga_nodeid());
     free(active);
     free(compress);
     free(totals);
@@ -3609,12 +3568,10 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     free(offset);
     free(count);
     free(top);
-  printf("p[%d] (activate_relu) Got to 11\n",pnga_nodeid());
   }
   /* Clean up utility arrays */
   free(idx);
   free(jdx);
-  printf("p[%d] (activate_relu) Got to 12\n",pnga_nodeid());
   return ret;
 }
 #undef SPRS_REAL_ACTIVATE

@@ -27,10 +27,10 @@ int currfeat_s;
 int nextfeat_s;
 
 
-FEATPREC *currfeat;
-FEATPREC *nextfeat; 
+//FEATPREC *currfeat;
+//FEATPREC *nextfeat; 
 
-INDPREC *active;   
+//INDPREC *active;   
 INDPREC crbatch;
 
 double timeio;
@@ -51,10 +51,8 @@ FEATPREC ReLU(FEATPREC x){
 
 double kernel_spmm(INDPREC l) {
 
-  printf("p[%d] (kernel_spmm) Got to 1\n",GA_Nodeid());
-  std::memset(nextfeat, 0, sizeof(FEATPREC)*crbatch*neuron);
-  std::memset(active, 0, sizeof(INDPREC)*crbatch);
-  printf("p[%d] (kernel_spmm) Got to 2\n",GA_Nodeid());
+//  std::memset(nextfeat, 0, sizeof(FEATPREC)*crbatch*neuron);
+//  std::memset(active, 0, sizeof(INDPREC)*crbatch);
   if (l>0) NGA_Sprs_array_destroy(nextfeat_s);
 
 //  if (l==0) {
@@ -64,15 +62,22 @@ double kernel_spmm(INDPREC l) {
   double t0 = GA_Wtime();
    // multiply weight matrix by feature matrix, apply constant bias and then
    // apply ReLU activation function
-  printf("p[%d] (kernel_spmm) Got to 3\n",GA_Nodeid());
+   if (GA_Nodeid() == 0) {
+     std::cout << " Starting SPMM operation"<<std::endl;
+   }
    nextfeat_s = NGA_Sprs_array_matmat_multiply(weight_matrices[l],currfeat_s);
-  printf("p[%d] (kernel_spmm) Got to 4\n",GA_Nodeid());
    void *tbias = static_cast<void*>(&bias);
+   if (GA_Nodeid() == 0) {
+     std::cout << " Completed SPMM operation. Starting activate ReLU"<<std::endl;
+   }
 #if INDPREC == int
-     NGA_Sprs_array_activate_ReLU(nextfeat_s, tbias, &categories, &crbatch);
+   NGA_Sprs_array_activate_ReLU(nextfeat_s, tbias, &categories, &crbatch);
 #else
-     NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
+   NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
 #endif
+   if (GA_Nodeid() == 0) {
+     std::cout << " Completed activate ReLU"<<std::endl;
+   }
 #if 0
    // multiply weight matrix by feature matrix, apply constant bias and then
    // apply ReLU activation function
@@ -109,7 +114,6 @@ double kernel_spmm(INDPREC l) {
 #endif
 
 
-  printf("p[%d] (kernel_spmm) Got to 5\n",GA_Nodeid());
     currfeat_s = nextfeat_s;
     double t1 = GA_Wtime();
     return double(t1-t0);
@@ -167,11 +171,11 @@ int main(int argc, char* argv[]) {
     bias = 0;
     */
     crbatch = batch;
-    currfeat = new FEATPREC[neuron*(long)crbatch];
-    nextfeat = new FEATPREC[neuron*(long)crbatch];
+//    currfeat = new FEATPREC[neuron*(long)crbatch];
+//    nextfeat = new FEATPREC[neuron*(long)crbatch];
   
-    active = new int [crbatch];
-    categories = new INDPREC[crbatch];
+//    active = new int [crbatch];
+//    categories = new INDPREC[crbatch];
 
     if (me == 0) {
       printf("%d neurons, %d layers", neuron, layer) ;
@@ -182,10 +186,10 @@ int main(int argc, char* argv[]) {
     if (me == 0) printf("READING INPUT\n");
     readinput();
 
-    for(int k = 0; k < crbatch; k++){
-      active[k] = neuron;
-      categories[k] = k;
-    }
+//    for(int k = 0; k < crbatch; k++){
+//      active[k] = neuron;
+//      categories[k] = k;
+//    }
     
     if (me == 0) {
       printf("INFERENCE......\n");
@@ -194,14 +198,10 @@ int main(int argc, char* argv[]) {
     double spmm_times = 0; 
     clock_t total_start = clock();
     for(int i = 0; i < layer; ++i) {
-      if (me == 0) {
-        printf("[%d]", i);
-        fflush(stdout);
-      }
       auto t = kernel_spmm(i);
       spmm_times += double(t);
       if (me == 0) {
-        printf(":(%lf)\n", t);
+        printf("[%d]:(%lf)\n", i,t);
         fflush(stdout);
       }
     }

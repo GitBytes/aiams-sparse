@@ -2122,6 +2122,7 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     lo[0] = params[4];
     hi[0] = params[5];
     ld[0] = 1;
+    printf("p[%ld] (get_block) Got to 1 lo: %ld hi: %ld\n",pnga_nodeid(),lo[0],hi[0]);
     pnga_get(SPA[hdl].g_j,lo,hi,*jdx,ld);
     pnga_get(SPA[hdl].g_data,lo,hi,*data,ld);
     /* find block index corresponding to icol */
@@ -2138,6 +2139,7 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     pnga_distribution(SPA[hdl].g_i,irow,&offset,&dummy);
     lo[0] = offset+index*(*ihi-*ilo+2);
     hi[0] = offset+(index+1)*(*ihi-*ilo+2)-1;
+    printf("p[%ld] (get_block) Got to 2 lo: %ld hi: %ld\n",pnga_nodeid(),lo[0],hi[0]);
     pnga_get(SPA[hdl].g_i,lo,hi,*idx,ld);
     /*
     printf("p[%ld] row offsets in get_block for block: %ld icol %ld\n",
@@ -2508,10 +2510,8 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       Integer ilo_a, ihi_a, jlo_a, jhi_a;
       Integer ilo_b, ihi_b, jlo_b, jhi_b;
       Integer jlen;
-      /*
-      printf("p[%ld] calling get_block m: %ld l: %ld and l: %ld n: %ld\n",me,
+      printf("p[%ld] (matmat_multiply) calling get_block m: %ld l: %ld and l: %ld n: %ld\n",me,
           me,l,l,n);
-          */
       if (!pnga_sprs_array_get_block(s_a, me, l, &iptr, &jptr,
             &data_a, &ilo_a, &ihi_a, &jlo_a, &jhi_a)) continue;
       idx_a = (Integer*)iptr;
@@ -2525,6 +2525,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       */
       if (!pnga_sprs_array_get_block(s_b, l, n, &iptr, &jptr,
             &data_b, &ilo_b, &ihi_b, &jlo_b, &jhi_b)) continue;
+      printf("p[%ld] (matmat_multiply) completed get block\n",me);
       idx_b = (Integer*)iptr;
       jdx_b = (Integer*)jptr;
       /*
@@ -2866,7 +2867,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
 #endif
   /* Create global array to store information on sparse blocks */
   {
-    Integer dims[3];
+    Integer dims[3], chunk[3];
     Integer three = 3;
     Integer g_blk;
     int64_t *row_info;
@@ -2874,6 +2875,9 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     dims[0] = 6;
     dims[1] = nprocs;
     dims[2] = nprocs;
+    chunk[0] = 6;
+    chunk[1] = -1;
+    chunk[2] = -1;
     /* g_blk contains information about how data for each sparse
      * block is laid out in g_j and g_data. The last two dimensions
      * describe location of sparse block in nproc X nproc array
@@ -2892,6 +2896,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     g_blk = pnga_create_handle();
     pnga_set_pgroup(g_blk,SPA[hdl_c].grp);
     pnga_set_data(g_blk,three,dims,C_LONG);
+    pnga_set_chunk(g_blk,chunk);
     if (!pnga_allocate(g_blk)) {
       pnga_error("(pnga_sprs_matmat_multiply) Failure allocating g_blk",0);
     }
@@ -2904,7 +2909,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       int iblk;
       /* find offset for row block on this processor
        * in g_j (should be the same for g_data */
-      pnga_distribution(SPA[hdl_c].g_j,i,&jbot,&jtop);
+      pnga_distribution(SPA[hdl_c].g_j,me,&jbot,&jtop);
 
       /* calculate column limits for processor i */
       jlo = (SPA[hdl_c].jdim*i)/nprocs;
@@ -2922,6 +2927,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
         while ((jhi*nprocs)/jdim > i+1) {
           jhi--;
         }
+        jhi--;
       } else {
         jhi = SPA[hdl_c].jdim-1;
       }
@@ -2937,8 +2943,9 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
         }
       }
       if (iblk != -1) {
-        row_info[i*6  ] = SPA[hdl_c].ilo;
-        row_info[i*6+1] = SPA[hdl_c].ihi;
+        /* block has data */
+        row_info[i*6  ] = SPA[hdl_c].ilo+1;
+        row_info[i*6+1] = SPA[hdl_c].ihi+1;
         row_info[i*6+2] = jlo;
         row_info[i*6+3] = jhi;
         row_info[i*6+4] = jbot+SPA[hdl_c].offset[iblk];
@@ -2953,8 +2960,8 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
           row_info[4] = 1;
           row_info[5] = 0;
         } else {
-          row_info[i*6+4] = row_info[(i-1)*6+5]+1;
-          row_info[i*6+5] = row_info[(i-1)*6+5];
+          row_info[i*6+4] = row_info[(i-1)*6+4]+1;
+          row_info[i*6+5] = row_info[(i-1)*6+4]-1;
         }
       }
     }
@@ -3576,6 +3583,21 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
           row_info[i*6+5] = row_info[i*6+4]-1;
         }
       }
+    }
+    /* copy data in row info to g_blk */
+    {
+      Integer tlo[3], thi[3], tld[2];
+      tlo[0] = 1;
+      tlo[1] = me+1;
+      tlo[2] = 1;
+      thi[0] = 6;
+      thi[1] = me+1;
+      thi[2] = nproc;
+      tld[0] = 6;
+      tld[1] = 1;
+      pnga_put(SPA[handle].g_blk,tlo,thi,row_info,tld);
+      pnga_pgroup_sync(SPA[handle].grp);
+      /* pnga_print(g_blk); */
     }
   printf("p[%d] (activate_relu) Got to 10\n",pnga_nodeid());
     free(active);

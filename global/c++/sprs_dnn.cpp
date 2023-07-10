@@ -70,49 +70,16 @@ double kernel_spmm(INDPREC l) {
    if (GA_Nodeid() == 0) {
      std::cout << " Completed SPMM operation. Starting activate ReLU"<<std::endl;
    }
+   NGA_Sprs_array_destroy(currfeat_s);
 #if INDPREC == int
    NGA_Sprs_array_activate_ReLU(nextfeat_s, tbias, &categories, &crbatch);
 #else
    NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
 #endif
+   // Need to do something with categories
    if (GA_Nodeid() == 0) {
      std::cout << " Completed activate ReLU"<<std::endl;
    }
-#if 0
-   // multiply weight matrix by feature matrix, apply constant bias and then
-   // apply ReLU activation function
-   for (INDPREC i = 0; i < crbatch; i++) {
-     for (INDPREC j = 0; j < neuron; j++) {
-       VALPREC result = 0;
-       for (INDPREC p = csrdispl[l][j]; p < csrdispl[l][j+1]; p++) {
-         const INDPREC k = csrindex[l][p];
-         result += csrvalue[l][p] * currfeat[i * neuron + k];
-       }
-       nextfeat[i * neuron + j] = ReLU(result + bias);
-       if (nextfeat[i * neuron + j])
-         active[i] += 1;
-     }
-   }
-   double t1 = omp_get_wtime();
-
-   // reduce number of features if corresponding entry in active array is 0
-   INDPREC feature = 0;
-    for(INDPREC i = 0; i < crbatch; i++) {
-        if(active[i]) {
-            for(INDPREC j = 0; j < neuron; j++) {
-                nextfeat[feature * neuron + j] = nextfeat[i * neuron + j];
-            }
-            // Record features in original matrix that are still active
-            categories[feature] = categories[i];
-            feature++;
-        }
-    }
-    crbatch = feature;
-    FEATPREC *tempfeat = currfeat;
-    currfeat = nextfeat;
-    nextfeat = tempfeat;
-#endif
-
 
     currfeat_s = nextfeat_s;
     double t1 = GA_Wtime();
@@ -175,7 +142,8 @@ int main(int argc, char* argv[]) {
 //    nextfeat = new FEATPREC[neuron*(long)crbatch];
   
 //    active = new int [crbatch];
-//    categories = new INDPREC[crbatch];
+    categories = new INDPREC[crbatch];
+    for (int i=0; i<crbatch; i++) categories[i] = i;
 
     if (me == 0) {
       printf("%d neurons, %d layers", neuron, layer) ;
@@ -239,8 +207,8 @@ int main(int argc, char* argv[]) {
     for (int l=0; l<layer; l++) {
       NGA_Sprs_array_destroy(weight_matrices[l]);
     }
-
-    delete weight_matrices;
+    NGA_Sprs_array_destroy(currfeat_s);
+    delete [] weight_matrices;
     GA_Terminate();
     MPI_Finalize();
     return 0;

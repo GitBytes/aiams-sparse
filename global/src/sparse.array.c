@@ -2552,11 +2552,11 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
         SPRS_COMPLEX_MATMAT_MULTIPLY_M(double,idx_a,jdx_a,idx_b,jdx_b);
       }
       if (idx_a != NULL) free(idx_a);
-      if (idx_a != NULL) free(jdx_a);
-      if (idx_a != NULL) free(data_a);
-      if (idx_a != NULL) free(idx_b);
-      if (idx_a != NULL) free(jdx_b);
-      if (idx_a != NULL) free(data_b);
+      if (jdx_a != NULL) free(jdx_a);
+      if (data_a != NULL) free(data_a);
+      if (idx_b != NULL) free(idx_b);
+      if (jdx_b != NULL) free(jdx_b);
+      if (data_b != NULL) free(data_b);
     }
   }
   /*
@@ -2596,6 +2596,9 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   /* create a new sparse array to hold product array */
   s_c = pnga_sprs_array_create(idim,jdim,type,SPA[hdl_a].idx_size);
   hdl_c = GA_OFFSET + s_c;
+  free(SPA[hdl_c].idx);
+  free(SPA[hdl_c].jdx);
+  free(SPA[hdl_c].val);
 
   /* set up array of offsets */
   SPA[hdl_c].blkidx = (Integer*)malloc(nblocks*sizeof(Integer));
@@ -3219,20 +3222,18 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
 
     if (longidx) {
       *((int64_t*)features) = jcnt;
-      *categories = malloc(jcnt*sizeof(int64_t));
       j=0;
       for (i=0; i<jdim; i++) {
         if (active[i] > 0) {
-          ((int64_t*)(*categories))[j] = i;
+          ((int64_t*)(*categories))[j] = ((int64_t*)(*categories))[i];
           j++;
         }
       }
     } else {
       *((int*)features) = jcnt;
-      categories = malloc(jcnt*sizeof(int));
       for (i=0; i<jdim; i++) {
         if (active[i] > 0) {
-          ((int*)(*categories))[j] = i;
+          ((int*)(*categories))[j] = ((int*)(*categories))[i];
           j++;
         }
       }

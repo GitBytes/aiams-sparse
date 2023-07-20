@@ -2189,7 +2189,7 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
   char *nptr;
   char *optr;
   Integer ii,jj;
-  printf("p[%d] calling update_map\n",pnga_nodeid());
+  printf("p[%d] calling update_map oldsize: %d\n",pnga_nodeid(),*bufsize);
   newsize = 2*(*bufsize);
   ttop = (Integer*)malloc(newsize*sizeof(Integer));
   tlist = (Integer*)malloc(newsize*sizeof(Integer));
@@ -2227,6 +2227,7 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
   *jdx = tjdx;
   *data = tdata;
   *ncnt = lcnt;
+  printf("p[%d] calling update_map newsize: %d\n",pnga_nodeid(),*bufsize);
 }
 
 #if ENABLE_PREALLOC
@@ -2239,14 +2240,25 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
 {                                                                  \
   for (i=ilo_a; i<=ihi_a; i++) {                                   \
     Integer kcols = _idxa[i+1-ilo_a]-_idxa[i-ilo_a];               \
+    if (kcols > max_nnz_a) { \
+      printf("p[%d] kcols: %d max_nnz_a: %d\n",pnga_nodeid(), \
+          kcols,max_nnz_a); \
+    } \
     for (k=0; k<kcols; k++) {                                      \
       Integer kdx = _jdxa[_idxa[i-ilo_a]+k]+1;                     \
       Integer jcols = _idxb[kdx+1-ilo_b]-_idxb[kdx-ilo_b];         \
       _type val_a = ((_type*)data_a)[_idxa[i-ilo_a]+k];            \
+    if (jcols > max_nnz_b) { \
+      printf("p[%d] i: %d k: %d kdx: %d kdx': %d ia: %d ib1: %d ib0: %d jcols: %d max_nnz_b: %d\n", \
+          pnga_nodeid(),i,k,(int)kdx,(int)(kdx+1-ilo_b),(int)(_idxa[i-ilo_a]), \
+          (int)_idxb[kdx+1-ilo_b], \
+          (int)_idxb[kdx-ilo_b],jcols,max_nnz_b); \
+    } \
       for (j=0; j<jcols; j++) {                                    \
         Integer jj = _jdxb[_idxb[kdx-ilo_b]+j]+1;                  \
         _type val_b = ((_type*)data_b)[_idxb[kdx-ilo_b]+j];        \
         /* Check to see if c_ij already exists */                  \
+        if (bufsize == 0) printf("p[%d] Bufsize zero at 1\n",pnga_nodeid()); \
         Integer ldx = ((i-1)*jdim+jj-1)%bufsize;                   \
         ldx = top[ldx];                                            \
         while(ldx >= 0) {                                          \
@@ -2264,6 +2276,7 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
           ((_type*)data)[lcnt] = val_a*val_b;                      \
           idx[lcnt] = i;                                           \
           jdx[lcnt] = jj;                                          \
+          if (bufsize == 0) printf("p[%d] Bufsize zero at 2\n",pnga_nodeid()); \
           ldx = ((i-1)*jdim+jj-1)%bufsize;                         \
           list[lcnt] = top[ldx];                                   \
           top[ldx] = lcnt;                                         \
@@ -2339,6 +2352,7 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
         /* _type val_b = ((_type*)data_b)[jj-jlo_b]; */            \
         _type val_b = ((_type*)data_b)[_idxb[kdx-ilo_b]+j];        \
         /* Check to see if c_ij already exists */                  \
+          if (bufsize == 0) printf("p[%d] Bufsize zero at 1\n",pnga_nodeid()); \
         Integer ldx = ((i-1)*jdim+jj-1)%bufsize;                   \
         ldx = top[ldx];                                            \
         while(ldx >= 0) {                                          \
@@ -2350,12 +2364,14 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
           ((_type*)data)[ldx] += val_a*val_b;                      \
         } else {                                                   \
           /* add new value to list */                              \
+          if (lcnt==bufsize) printf("p[%d] Calling update map\n",pnga_nodeid()); \
           if (lcnt == bufsize)                                     \
             update_map(&top, &list, &idx, &jdx, &data, idim,       \
                 jdim, elemsize, &bufsize, &lcnt);                  \
           ((_type*)data)[lcnt] = val_a*val_b;                      \
           idx[lcnt] = i;                                           \
           jdx[lcnt] = jj;                                          \
+          if (bufsize == 0) printf("p[%d] Bufsize zero at 2\n",pnga_nodeid()); \
           ldx = ((i-1)*jdim+jj-1)%bufsize;                         \
           list[lcnt] = top[ldx];                                   \
           top[ldx] = lcnt;                                         \
@@ -2430,6 +2446,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   Integer *idx;
   Integer *jdx;
   Integer lcnt;
+  Integer icnt;
   Integer hdl_a = s_a+GA_OFFSET;
   Integer hdl_b = s_b+GA_OFFSET;
   Integer hdl_c;
@@ -2447,7 +2464,10 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   Integer *count;
   Integer nblocks;
   Integer s_c;
+  Integer ilen;
   Integer max_nnz_a, max_nnz_b;
+  Integer *row_nnz;
+  int64_t max_nnz;
   /* Do some initial verification to see if matrix multiply is possible */
   if (SPA[hdl_a].type != SPA[hdl_b].type) {
     pnga_error("(ga_sprs_array_matmat_multiply) types of sparse matrices"
@@ -2471,16 +2491,21 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   } else {
     longidx = 0;
   }
+  printf("p[%d] (matmat_multiply) Got to 1\n",me);
   /* Allocate initial buffers to hold elements of product matrix. This
    * algorithm assumes that product matrix remains relatively sparse. */
 #if ENABLE_PREALLOC
   {
     Integer nrows = SPA[hdl_a].ihi-SPA[hdl_a].ilo + 1;
-    if (SPA[hdl_a].max_nnz*SPA[hdl_b].max_nnz > SPA[hdl_b].jdim) {
+    max_nnz_a = SPA[hdl_a].max_nnz;
+    max_nnz_b = SPA[hdl_b].max_nnz;
+    if (max_nnz_a*max_nnz_b > SPA[hdl_b].jdim) {
       bufsize = nrows*SPA[hdl_b].jdim;
     } else {
-      bufsize = nrows*SPA[hdl_a].max_nnz*SPA[hdl_b].max_nnz;
+      bufsize = nrows*max_nnz_a*max_nnz_b;
     }
+    printf("p[%d] max_nnz_a: %d max_nnz_b: %d bufsize: %d\n",me,
+        (int)max_nnz_a,(int)max_nnz_b,(int)bufsize);
   }
 #else
   bufsize = INIT_BUF_SIZE;
@@ -2496,6 +2521,8 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   for (i=0; i<bufsize; i++) top[i] = -1;
   for (i=0; i<bufsize; i++) list[i] = -1;
   lcnt = 0;
+//#define printf(...) fprintf(stderr, __VA_ARGS__); fflush(stderr)
+  printf("p[%d] (matmat_multiply) Got to 1a\n",me);
   /* loop over processors in row and then loop over processor in column.
    * Multiply block pairs */
   for (l=0; l<nprocs; l++) {
@@ -2504,11 +2531,31 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       void *data_a, *data_b, *iptr, *jptr;
       Integer ilo_a, ihi_a, jlo_a, jhi_a;
       Integer ilo_b, ihi_b, jlo_b, jhi_b;
-      Integer jlen;
+      Integer ii,jlen;
       if (!pnga_sprs_array_get_block(s_a, me, l, &iptr, &jptr,
             &data_a, &ilo_a, &ihi_a, &jlo_a, &jhi_a)) continue;
       idx_a = (Integer*)iptr;
       jdx_a = (Integer*)jptr;
+  printf("p[%d] (matmat_multiply) Got to 1b me: %d l: %d ilo_a: %d"
+      " ihi_a: %d jlo_a: %d jhi_a: %d iptr: %p jptr: %p data: %p\n",
+      me,me,l,ilo_a,ihi_a,jlo_a,jhi_a,idx_a,jdx_a,data_a);
+      jlen = ihi_a-ilo_a+1;
+  printf("p[%d] IDX_A:",pnga_nodeid());
+      for (ii = 0; ii<jlen+1; ii++) {
+        printf(" %d",(int)idx_a[ii]);
+      }
+      printf("\n");
+      jlen = idx_a[jlen]-idx_a[0];
+  printf("p[%d] JDX_A:",pnga_nodeid());
+      for (ii = 0; ii<jlen; ii++) {
+        printf(" %d",(int)jdx_a[ii]);
+      }
+      printf("\n");
+  printf("p[%d] DATA_A:",pnga_nodeid());
+      for (ii = 0; ii<jlen; ii++) {
+        printf(" %f",((float*)data_a)[ii]);
+      }
+      printf("\n");
       /*
       printf("p[%ld] idx_a:",pnga_nodeid());
       for (k=0; k<ihi_a-ilo_a+1; k++) {
@@ -2520,6 +2567,26 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
             &data_b, &ilo_b, &ihi_b, &jlo_b, &jhi_b)) continue;
       idx_b = (Integer*)iptr;
       jdx_b = (Integer*)jptr;
+  printf("p[%d] (matmat_multiply) Got to 1c l: %d n: %d ilo_b: %d"
+      " ihi_b: %d jlo_b: %d jhi_b: %d iptr: %p jptr: %p data: %p\n",
+      me,l,n,ilo_b,ihi_b,jlo_b,jhi_b,idx_b,jdx_b,data_b);
+      jlen = ihi_b-ilo_b+1;
+  printf("p[%d] IDX_B:",pnga_nodeid());
+      for (ii = 0; ii<jlen+1; ii++) {
+        printf(" %d",(int)idx_b[ii]);
+      }
+      printf("\n");
+      jlen = idx_b[jlen]-idx_b[0];
+  printf("p[%d] JDX_B:",pnga_nodeid());
+      for (ii = 0; ii<jlen; ii++) {
+        printf(" %d",(int)jdx_b[ii]);
+      }
+      printf("\n");
+  printf("p[%d] DATA_B:",pnga_nodeid());
+      for (ii = 0; ii<jlen; ii++) {
+        printf(" %f",((float*)data_b)[ii]);
+      }
+      printf("\n");
       /*
       printf("p[%ld] idx_b:",pnga_nodeid());
       for (k=0; k<ihi_b-ilo_b+1; k++) {
@@ -2551,6 +2618,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       } else if (type == C_DCPL) {
         SPRS_COMPLEX_MATMAT_MULTIPLY_M(double,idx_a,jdx_a,idx_b,jdx_b);
       }
+  printf("p[%d] (matmat_multiply) Got to 1d\n",me);
       if (idx_a != NULL) free(idx_a);
       if (jdx_a != NULL) free(jdx_a);
       if (data_a != NULL) free(data_a);
@@ -2559,13 +2627,32 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       if (data_b != NULL) free(data_b);
     }
   }
+  printf("p[%d] (matmat_multiply) Got to 2\n",me);
+  printf("p[%d] IDX_1:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %d",(int)idx[i]);
+  }
+  printf("\n");
+  printf("p[%d] JDX_1:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %d",(int)jdx[i]);
+  }
+  printf("\n");
+  printf("p[%d] DATA_1:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %f",((float*)data)[i]);
+  }
+  printf("\n");
+
+//#undef printf
   /*
   printf("p[%ld] value of lcnt: %ld\n",me,lcnt);
   */
   /* At this point all blocks have been multiplied and the resulting
-   * are stored in the link list defined by top, list, idx, jdx, data.
-   * No data needs to be moved, but all elements need to be resorted
-   * into blocks. Start by binning data into column and row blocks. */
+   * values are stored in the link list defined by top, list, idx,
+   * jdx, data. No data needs to be moved, but all elements need to
+   * be resorted into blocks and then into rows. Start by binning
+   * data into column and row blocks. */
   free(top);
   for (i=0; i<bufsize; i++) list[i] = -1;
   ilo = SPA[hdl_a].ilo;
@@ -2588,9 +2675,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   nblocks = 0;
   for (i=0; i<nprocs; i++) {
     if (count[i] > 0) nblocks++;
-    /*
-    printf("p[%ld] [%ld,%ld] count: %ld\n",me,me,i,count[i]);
-    */
   }
 
   /* create a new sparse array to hold product array */
@@ -2604,7 +2688,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   SPA[hdl_c].blkidx = (Integer*)malloc(nblocks*sizeof(Integer));
   SPA[hdl_c].blksize = (Integer*)malloc(nblocks*sizeof(Integer));
   SPA[hdl_c].offset = (Integer*)malloc(nblocks*sizeof(Integer));
-  SPA[hdl_c].offset[0] = 0;
   nblocks = 0;
   for (i=0; i<nprocs; i++) {
     if (count[i] > 0) {
@@ -2615,6 +2698,11 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       nblocks++;
     }
   }
+  SPA[hdl_c].offset[0] = 0;
+  for (i=1; i<nblocks; i++) {
+    SPA[hdl_c].offset[i] = SPA[hdl_c].offset[i-1]+SPA[hdl_c].blksize[i-1];
+  }
+
   SPA[hdl_c].nblocks = nblocks;
   SPA[hdl_c].ilo = ilo;
   SPA[hdl_c].ihi = ihi;
@@ -2623,8 +2711,45 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   SPA[hdl_c].idx = NULL;
   SPA[hdl_c].jdx = NULL;
   SPA[hdl_c].val = NULL;
-  SPA[hdl_c].nval = 0;
-  SPA[hdl_c].maxval = 0;
+  SPA[hdl_c].nval = lcnt;
+  SPA[hdl_c].maxval = bufsize;
+  SPA[hdl_c].size = SPA[hdl_a].size;
+  printf("p[%d] (matmat_multiply) Got to 3\n",me);
+  /* sort data into column blocks */
+  SPA[hdl_c].idx = (Integer*)malloc(lcnt*sizeof(Integer));
+  SPA[hdl_c].jdx = (Integer*)malloc(lcnt*sizeof(Integer));
+  SPA[hdl_c].val = (Integer*)malloc(lcnt*SPA[hdl_c].size);
+  icnt = 0;
+  for (n=0; n<nprocs; n++) {
+    Integer elemsize = SPA[hdl_c].size;
+    i = top[n];
+    while (i >= 0) {
+      SPA[hdl_c].idx[icnt] = idx[i];
+      SPA[hdl_c].jdx[icnt] = jdx[i];
+      memcpy(&((char*)SPA[hdl_c].val)[icnt*elemsize],
+          &((char*)data)[i*elemsize],elemsize);
+      i = list[i];
+      icnt++;
+    }
+  }
+  free(idx);
+  free(jdx);
+  free(data);
+  printf("p[%d] IDX_2:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %d",(int)SPA[hdl_c].idx[i]);
+  }
+  printf("\n");
+  printf("p[%d] JDX_2:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %d",(int)SPA[hdl_c].jdx[i]);
+  }
+  printf("\n");
+  printf("p[%d] DATA_2:",pnga_nodeid());
+  for (i=0; i<lcnt; i++) {
+    printf(" %f",((float*)(SPA[hdl_c].val))[i]);
+  }
+  printf("\n");
 
   /* Set up global arrays to hold distributed indices and non-zero values */
   {
@@ -2679,6 +2804,15 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       if (i>0) offset[i] = offset[i-1]+tmp[i-1];
       map[i] = offset[i]+1; /* 1-based indexing for map array */
     }
+    icnt = 0;
+    for(i=0; i<nprocs; i++) {
+      if (tmp[i] > 0) {
+        tmp[icnt] = tmp[i];
+        icnt++;
+      }
+    }
+    printf("p[%d] OFFSET: %d %d %d %d\n",pnga_nodeid(),SPA[hdl_c].offset[0],
+        SPA[hdl_c].offset[1],SPA[hdl_c].offset[2],SPA[hdl_c].offset[3]);
     SPA[hdl_c].g_j = pnga_create_handle();
     SPA[hdl_c].g_data = pnga_create_handle();
     if (longidx) {
@@ -2695,6 +2829,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     free(tmp);
     free(offset);
   }
+  printf("p[%d] (matmat_multiply) Got to 4\n",me);
   /* organize row block into column blocks in CSR format */
   {
     int *ti, *tj;
@@ -2705,8 +2840,10 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     /* Get pointers to global arrays */
     pnga_distribution(SPA[hdl_c].g_i,me,&tlo,&thi);
     if (longidx) {
+      printf("p[%d] Access long index\n",pnga_nodeid());
       pnga_access_ptr(SPA[hdl_c].g_i,&tlo,&thi,&lti,&tld);
     } else {
+      printf("p[%d] Access regular index\n",pnga_nodeid());
       pnga_access_ptr(SPA[hdl_c].g_i,&tlo,&thi,&ti,&tld);
     }
     pnga_distribution(SPA[hdl_c].g_j,me,&tlo,&thi);
@@ -2717,50 +2854,82 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     }
     pnga_distribution(SPA[hdl_c].g_data,me,&tlo,&thi);
     pnga_access_ptr(SPA[hdl_c].g_data,&tlo,&thi,&tdata,&tld);
-    cdata = (char*)data;
+    idx = SPA[hdl_c].idx;
+    jdx = SPA[hdl_c].jdx;
+    cdata = (char*)SPA[hdl_c].val;
     ctdata = (char*)tdata;
+    ilen = ihi - ilo + 1;
+    row_nnz = (Integer*)malloc(ilen*sizeof(Integer));
+    for (n=0; n<ilen; n++) row_nnz[n] = 0;
     /* loop over column blocks */
     for (n=0; n<nblocks; n++) {
-      Integer icnt;
       Integer *rowtop;
       Integer *rowlist;
-      Integer ilen, irow;
+      Integer irow;
       Integer offset_i;
       Integer offset_j;
       j = SPA[hdl_c].blkidx[n];
       /* sort blocks into rows */
-      ilen = ihi - ilo + 1;
       rowtop = (Integer*)malloc(ilen*sizeof(Integer));
       rowlist = (Integer*)malloc(count[j]*sizeof(Integer));
       for (i=0; i<ilen; i++) rowtop[i] = -1;
       for (i=0; i<count[j]; i++) rowlist[i] = -1;
-      icnt = 0;
       offset_i = n*(ilen+1);
       offset_j = SPA[hdl_c].offset[n];
       /*
       printf("p[%ld] block j: %ld ilo: %ld ihi: %ld offset_j: %ld jdx[offset_j]: %ld\n",
           me,j,ilo,ihi,offset_j,jdx[offset_j]);
           */
-      while (icnt < count[j]) {
+      /* sort block into rows */
+      icnt = 0;
+      printf("p[%d] ROW VALUES:",pnga_nodeid());
+      while (icnt < SPA[hdl_c].blksize[n]) {
+        /* idx and ilo are both unit based. Use offset_j since data in idx is
+         * partitioned the same way as for jdx and data */
         Integer id = idx[icnt+offset_j]-1-ilo;
+          printf(" %d",(int)idx[icnt+offset_j]);
         rowlist[icnt] = rowtop[id];
         rowtop[id] = icnt;
         icnt++;
       }
+      printf("\n");
+      printf("p[%d] BLOCK: %d SIZE: %d ILEN: %d IDX:",pnga_nodeid(),n
+          ,SPA[hdl_c].blksize[n],ilen);
+      icnt = 0;
+      for (irow=0; irow<ilen; irow++) {
+        Integer jd = rowtop[irow];
+        while (jd >= 0) {
+          printf(" %d",idx[offset_j+jd]);
+          jd = rowlist[jd];
+          icnt++;
+        }
+      }
+      printf("\n");
+      printf("p[%d] ICNT: %d\n",pnga_nodeid(),icnt);
+
       /* now organize data in g_i, g_j, g_data */
       icnt = 0;
       /*
       printf("p[%ld] block: %ld iptr: %p jptr: %p vptr: %p\n",me,n,lti,ltj,ctdata);
       */
+  printf("p[%d] (matmat_multiply) Got to 5 block %d offset_j %d\n",me,j,offset_j);
       if (longidx) {
         for (irow=0; irow<ilen; irow++) {
+          Integer jd = rowtop[irow];
           lti[offset_i+irow] = icnt;
           /*
           printf("p[%d] ilen: %ld offset_i: %ld offset_j: %ld irow: %ld IDX[%ld]: %ld\n",
               me,ilen,offset_i,offset_j,irow,offset_i+irow,lti[offset_i+irow]);
               */
-          Integer jd = rowtop[irow];
           while (jd >= 0) {
+            if (offset_j+icnt>=thi-tlo+1 || thi-tlo+1 == 0) {
+              printf("p[%d] overflow ltj offset_j: %d icnt: %d total: %d\n",(int)pnga_nodeid(),
+                  (int)offset_j,(int)icnt,(int)(thi-tlo+1));
+            }
+            if (offset_j+jd >= lcnt || lcnt == 0) {
+              printf("p[%d] overflow jdx offset_j: %d jd: %d lcnt: %d\n",(int)pnga_nodeid(),
+                  (int)offset_j,(int)jd,(int)(lcnt));
+            }
             ltj[offset_j+icnt] = (int64_t)jdx[offset_j+jd]-1;
             memcpy(&ctdata[elemsize*(offset_j+icnt)],
                 &cdata[(offset_j+jd)*elemsize],elemsize);
@@ -2769,6 +2938,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
                 lti[offset_i+irow],ltj[offset_j+icnt],
                 *((int*)&ctdata[elemsize*(offset_j+icnt)]));
                 */
+            row_nnz[irow]++;
             icnt++;
             jd = rowlist[jd];
           }
@@ -2780,35 +2950,65 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
               */
       } else {
         for (irow=0; irow<ilen; irow++) {
-          ti[offset_i+irow] = icnt;
           Integer jd = rowtop[irow];
+          ti[offset_i+irow] = icnt;
           while (jd >= 0) {
             tj[offset_j+icnt] = (int)jdx[offset_j+jd]-1;
             memcpy(&ctdata[elemsize*(offset_j+icnt)],
                 &cdata[(offset_j+jd)*elemsize],elemsize);
             icnt++;
+            row_nnz[irow]++;
             jd = rowlist[jd];
           }
         }
         ti[offset_i+ilen] = icnt;
       }
+  printf("p[%d] (matmat_multiply) Got to 6\n",me);
       /* clean up arrays */
       free(rowtop);
       free(rowlist);
     }
+    /* Find maximum number of non-zeros per row on this processors */
+    max_nnz = 0;
+    for (i=0; i<ilen; i++) {
+      if (max_nnz < (int64_t)row_nnz[i]) max_nnz = (int64_t)row_nnz[i];
+    }
+    free(row_nnz);
+  printf("p[%d] (matmat_multiply) Got to 6a max_nnz: %d\n",me,(int)max_nnz);
+    pnga_pgroup_gop(SPA[hdl_c].grp,C_LONG,&max_nnz,1,"max");
+    SPA[hdl_c].max_nnz = (Integer)max_nnz;
+  printf("p[%d] (matmat_multiply) Got to 6b max_nnz: %d\n",me,(int)max_nnz);
+
+  printf("p[%d] (matmat_multiply) Got to 7\n",me);
+    pnga_distribution(SPA[hdl_c].g_i,me,&tlo,&thi);
+  printf("p[%d] IDX_3:",pnga_nodeid());
+  for (i=0; i<thi-tlo+1; i++) {
+    printf(" %d",lti[i]);
+  }
+  printf("\n");
+    pnga_release(SPA[hdl_c].g_i,&tlo,&thi);
     pnga_distribution(SPA[hdl_c].g_data,me,&tlo,&thi);
+  printf("p[%d] JDX_3:",pnga_nodeid());
+  for (i=0; i<thi-tlo+1; i++) {
+    printf(" %d",ltj[i]);
+  }
+  printf("\n");
+  printf("p[%d] DATA_3:",pnga_nodeid());
+  for (i=0; i<thi-tlo+1; i++) {
+    printf(" %f",((float*)(tdata))[i]);
+  }
+  printf("\n");
     pnga_release(SPA[hdl_c].g_data,&tlo,&thi);
     pnga_release(SPA[hdl_c].g_j,&tlo,&thi);
-    pnga_distribution(SPA[hdl_c].g_i,me,&tlo,&thi);
-    pnga_release(SPA[hdl_c].g_i,&tlo,&thi);
   }
   free(top);
   free(list);
-  free(idx);
-  free(jdx);
-  free(data);
+  free(SPA[hdl_c].idx);
+  free(SPA[hdl_c].jdx);
+  free(SPA[hdl_c].val);
   free(count);
 
+  printf("p[%d] (matmat_multiply) Got to 8\n",me);
   /*DEBUG*/
 #if 0
   {
@@ -2961,6 +3161,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       }
       row_info[i*7+6] = iblk;
     }
+  printf("p[%d] (matmat_multiply) Got to 9\n",me);
     /* copy data in row info to g_blk */
     {
       Integer tlo[3], thi[3], tld[2];
@@ -2976,6 +3177,42 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       pnga_pgroup_sync(SPA[hdl_c].grp);
     }
     free(row_info);
+  }
+  printf("p[%d] (matmat_multiply) Got to 10\n",me);
+  {
+    void *it, *jt, *dt;
+    Integer lot, hit, ldt, lent;
+    Integer ii;
+    pnga_distribution(SPA[hdl_c].g_j,me,&lot,&hit);
+    pnga_access_ptr(SPA[hdl_c].g_j,&lot,&hit,&jt,&ldt);
+    pnga_access_ptr(SPA[hdl_c].g_data,&lot,&hit,&dt,&ldt);
+    lent = hit-lot+1;
+    printf("p[%d] length: %d JDX:",pnga_nodeid(),lent);
+    for (ii=0; ii<lent; ii++) {
+      if (longidx) {
+        printf(" %ld",((int64_t*)jt)[ii]);
+      } else {
+        printf(" %d",((int*)jt)[ii]);
+      }
+    }
+    printf("\n");
+    printf("p[%d] length: %d DATA:",pnga_nodeid(),lent);
+    for (ii=0; ii<lent; ii++) {
+      printf(" %f",((float*)dt)[ii]);
+    }
+    printf("\n");
+    pnga_distribution(SPA[hdl_c].g_i,me,&lot,&hit);
+    pnga_access_ptr(SPA[hdl_c].g_i,&lot,&hit,&it,&ldt);
+    lent = hit-lot+1;
+    printf("p[%d] length: %d IDX:",pnga_nodeid(),lent);
+    for (ii=0; ii<lent; ii++) {
+      if (longidx) {
+        printf(" %ld",((int64_t*)it)[ii]);
+      } else {
+        printf(" %d",((int*)it)[ii]);
+      }
+    }
+    printf("\n");
   }
   return s_c;
 }

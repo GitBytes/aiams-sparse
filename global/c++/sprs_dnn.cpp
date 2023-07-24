@@ -51,14 +51,9 @@ FEATPREC ReLU(FEATPREC x){
 
 double kernel_spmm(INDPREC l) {
 
-//  std::memset(nextfeat, 0, sizeof(FEATPREC)*crbatch*neuron);
-//  std::memset(active, 0, sizeof(INDPREC)*crbatch);
+  int tmp_s;
   if (l>0) NGA_Sprs_array_destroy(nextfeat_s);
 
-//  if (l==0) {
-//    NGA_Sprs_array_export(weight_matrices[l], "weights.csr");
-//    NGA_Sprs_array_export(currfeat_s, "features.csr");
-//  }
   double t0 = GA_Wtime();
    // multiply weight matrix by feature matrix, apply constant bias and then
    // apply ReLU activation function
@@ -81,7 +76,9 @@ double kernel_spmm(INDPREC l) {
      std::cout << " Completed activate ReLU"<<std::endl;
    }
 
+    tmp_s = currfeat_s;
     currfeat_s = nextfeat_s;
+    nextfeat_s = tmp_s;
     double t1 = GA_Wtime();
     return double(t1-t0);
 }

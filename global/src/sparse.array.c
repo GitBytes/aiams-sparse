@@ -2688,13 +2688,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       if (i>0) offset[i] = offset[i-1]+tmp[i-1];
       map[i] = offset[i]+1; /* 1-based indexing for map array */
     }
-    icnt = 0;
-    for(i=0; i<nprocs; i++) {
-      if (tmp[i] > 0) {
-        tmp[icnt] = tmp[i];
-        icnt++;
-      }
-    }
     SPA[hdl_c].g_j = pnga_create_handle();
     SPA[hdl_c].g_data = pnga_create_handle();
     if (longidx) {
@@ -2993,18 +2986,6 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       pnga_pgroup_sync(SPA[hdl_c].grp);
     }
     free(row_info);
-  }
-  {
-    void *it, *jt, *dt;
-    Integer lot, hit, ldt, lent;
-    Integer ii;
-    pnga_distribution(SPA[hdl_c].g_j,me,&lot,&hit);
-    pnga_access_ptr(SPA[hdl_c].g_j,&lot,&hit,&jt,&ldt);
-    pnga_access_ptr(SPA[hdl_c].g_data,&lot,&hit,&dt,&ldt);
-    lent = hit-lot+1;
-    pnga_distribution(SPA[hdl_c].g_i,me,&lot,&hit);
-    pnga_access_ptr(SPA[hdl_c].g_i,&lot,&hit,&it,&ldt);
-    lent = hit-lot+1;
   }
   SPA[hdl_c].ready = 1;
   return s_c;

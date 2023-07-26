@@ -2249,25 +2249,14 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
 {                                                                  \
   for (i=ilo_a; i<=ihi_a; i++) {                                   \
     Integer kcols = _idxa[i+1-ilo_a]-_idxa[i-ilo_a];               \
-    if (kcols > max_nnz_a) { \
-      printf("p[%d] kcols: %d max_nnz_a: %d\n",pnga_nodeid(), \
-          kcols,max_nnz_a); \
-    } \
     for (k=0; k<kcols; k++) {                                      \
       Integer kdx = _jdxa[_idxa[i-ilo_a]+k]+1;                     \
       Integer jcols = _idxb[kdx+1-ilo_b]-_idxb[kdx-ilo_b];         \
       _type val_a = ((_type*)data_a)[_idxa[i-ilo_a]+k];            \
-    if (jcols > max_nnz_b) { \
-      printf("p[%d] i: %d k: %d kdx: %d kdx': %d ia: %d ib1: %d ib0: %d jcols: %d max_nnz_b: %d\n", \
-          pnga_nodeid(),i,k,(int)kdx,(int)(kdx+1-ilo_b),(int)(_idxa[i-ilo_a]), \
-          (int)_idxb[kdx+1-ilo_b], \
-          (int)_idxb[kdx-ilo_b],jcols,max_nnz_b); \
-    } \
       for (j=0; j<jcols; j++) {                                    \
         Integer jj = _jdxb[_idxb[kdx-ilo_b]+j]+1;                  \
         _type val_b = ((_type*)data_b)[_idxb[kdx-ilo_b]+j];        \
         /* Check to see if c_ij already exists */                  \
-        if (bufsize == 0) printf("p[%d] Bufsize zero at 1\n",pnga_nodeid()); \
         Integer ldx = ((i-1)*jdim+jj-1)%bufsize;                   \
         ldx = top[ldx];                                            \
         while(ldx >= 0) {                                          \
@@ -2279,13 +2268,9 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
           ((_type*)data)[ldx] += val_a*val_b;                      \
         } else {                                                   \
           /* add new value to list */                              \
-          if (lcnt == bufsize)                                     \
-            update_map(&top, &list, &idx, &jdx, &data, idim,       \
-                jdim, elemsize, &bufsize, &lcnt);                  \
           ((_type*)data)[lcnt] = val_a*val_b;                      \
           idx[lcnt] = i;                                           \
           jdx[lcnt] = jj;                                          \
-          if (bufsize == 0) printf("p[%d] Bufsize zero at 2\n",pnga_nodeid()); \
           ldx = ((i-1)*jdim+jj-1)%bufsize;                         \
           list[lcnt] = top[ldx];                                   \
           top[ldx] = lcnt;                                         \
@@ -2326,8 +2311,6 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
           ((_type*)data)[2*ldx+1] += rval_a*ival_b+ival_a*rval_b;     \
         } else {                                                      \
           /* add new value to list */                                 \
-          if (lcnt == bufsize) update_map(&top, &list, &idx, &jdx,    \
-              &data, idim, jdim, elemsize, &bufsize, &lcnt);          \
           ((_type*)data)[2*lcnt] = rval_a*rval_b-ival_a*ival_b;       \
           ((_type*)data)[2*lcnt+1] = rval_a*ival_b+ival_a*rval_b;     \
           idx[lcnt] = i;                                              \
@@ -2361,7 +2344,6 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
         /* _type val_b = ((_type*)data_b)[jj-jlo_b]; */            \
         _type val_b = ((_type*)data_b)[_idxb[kdx-ilo_b]+j];        \
         /* Check to see if c_ij already exists */                  \
-          if (bufsize == 0) printf("p[%d] Bufsize zero at 1\n",pnga_nodeid()); \
         Integer ldx = ((i-1)*jdim+jj-1)%bufsize;                   \
         ldx = top[ldx];                                            \
         while(ldx >= 0) {                                          \
@@ -2373,14 +2355,12 @@ void update_map(Integer **top, Integer **list, Integer **idx, Integer **jdx,
           ((_type*)data)[ldx] += val_a*val_b;                      \
         } else {                                                   \
           /* add new value to list */                              \
-          if (lcnt==bufsize) printf("p[%d] Calling update map\n",pnga_nodeid()); \
           if (lcnt == bufsize)                                     \
             update_map(&top, &list, &idx, &jdx, &data, idim,       \
                 jdim, elemsize, &bufsize, &lcnt);                  \
           ((_type*)data)[lcnt] = val_a*val_b;                      \
           idx[lcnt] = i;                                           \
           jdx[lcnt] = jj;                                          \
-          if (bufsize == 0) printf("p[%d] Bufsize zero at 2\n",pnga_nodeid()); \
           ldx = ((i-1)*jdim+jj-1)%bufsize;                         \
           list[lcnt] = top[ldx];                                   \
           top[ldx] = lcnt;                                         \
@@ -3102,7 +3082,8 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       pnga_sprs_array_access_col_block(s_a,iproc,&iptr,&jptr,&vptr);
       if (vptr != NULL) {
         if (SPA[handle].type == C_FLOAT) {
-          //SPRS_REAL_ACTIVATE_M(float,iptr,jptr,vptr,idx,jdx,vals);
+          SPRS_REAL_ACTIVATE_M(float,iptr,jptr,vptr,idx,jdx,vals);
+#if 0
   {                           
     float *ptr = (float*)vptr; 
     float x, val;      
@@ -3124,8 +3105,10 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }                                                  
     }                                                    
   }
+#endif
         } else if (SPA[handle].type == C_DBL) {
-  //        SPRS_REAL_ACTIVATE_M(double,iptr,jptr,vptr,idx,jdx,vals);
+          SPRS_REAL_ACTIVATE_M(double,iptr,jptr,vptr,idx,jdx,vals);
+#if 0
   {                           
     double *ptr = (double*)vptr; 
     double x, val;      
@@ -3147,13 +3130,15 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }                                                  
     }                                                    
   }
+#endif
         }
       }
     } else {
       pnga_sprs_array_access_col_block(s_a,iproc,&ilptr,&jlptr,&vptr);
       if (vptr != NULL) {
         if (SPA[handle].type == C_FLOAT) {
-//          SPRS_REAL_ACTIVATE_M(float,ilptr,jlptr,vptr,idx,jdx,vals);
+          SPRS_REAL_ACTIVATE_M(float,ilptr,jlptr,vptr,idx,jdx,vals);
+#if 0
   {                                 
     float *ptr = (float*)vptr; 
     float x, val;      
@@ -3175,8 +3160,10 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }                                                  
     }                                                    
   }
+#endif
         } else if (SPA[handle].type == C_DBL) {
-  //        SPRS_REAL_ACTIVATE_M(double,ilptr,jlptr,vptr,idx,jdx,vals);
+          SPRS_REAL_ACTIVATE_M(double,ilptr,jlptr,vptr,idx,jdx,vals);
+#if 0
   {                                 
     double *ptr = (double*)vptr; 
     double x, val;      
@@ -3198,6 +3185,7 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }                                                  
     }                                                    
   }
+#endif
         }
       }
     }
@@ -3245,11 +3233,11 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       compress[i] = -1;
     }
     for (i=0; i<total_vals; i++) {
-      if (idx[i] >= jdim) {
+      if (jdx[i] >= jdim) {
         printf("p[%d] idx out of bounds: %d jdim: %d\n",pnga_nodeid(),
             idx[i],jdim);
       }
-      active[idx[i]] = 1;
+      active[jdx[i]] = 1;
     }
     strcpy(op,"max");
     if (sizeof(Integer) == 4) {
@@ -3267,7 +3255,7 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     }
     /* remap all old column indices to new indices */
     for (i=0; i<total_vals; i++) {
-      idx[i] = compress[idx[i]];
+      jdx[i] = compress[jdx[i]];
     }
 
     if (longidx) {
@@ -3290,6 +3278,7 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       }
     }
     jdim = jcnt;
+    SPA[handle].jdim = jdim;
 
     /* get total number of non-zeros on each processor */
     totals = (Integer*)malloc(nproc*sizeof(Integer));

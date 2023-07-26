@@ -31,7 +31,7 @@ int nextfeat_s;
 //FEATPREC *nextfeat; 
 
 //INDPREC *active;   
-INDPREC crbatch;
+int64_t crbatch;
 
 double timeio;
 double timetot;
@@ -43,7 +43,7 @@ double timecopy = 0.0;
 INDPREC *numbatch;
 INDPREC *batchdispl;
 
-INDPREC *categories;
+int64_t *categories;
 
 FEATPREC ReLU(FEATPREC x){
     return x<0.0?0.0:(x>32.0?32.0:x);
@@ -65,12 +65,7 @@ double kernel_spmm(INDPREC l) {
    if (GA_Nodeid() == 0) {
      std::cout << " Completed SPMM operation. Starting activate ReLU"<<std::endl;
    }
-   NGA_Sprs_array_destroy(currfeat_s);
-#if INDPREC == int
-   NGA_Sprs_array_activate_ReLU(nextfeat_s, tbias, &categories, &crbatch);
-#else
    NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
-#endif
    // Need to do something with categories
    if (GA_Nodeid() == 0) {
      std::cout << " Completed activate ReLU"<<std::endl;
@@ -134,12 +129,12 @@ int main(int argc, char* argv[]) {
     input = 392191985; // 392191985; // 98858913; // 25019051; //6374505;
     bias = 0;
     */
-    crbatch = batch;
+    crbatch = static_cast<int64_t>(batch);
 //    currfeat = new FEATPREC[neuron*(long)crbatch];
 //    nextfeat = new FEATPREC[neuron*(long)crbatch];
   
 //    active = new int [crbatch];
-    categories = new INDPREC[crbatch];
+    categories = new int64_t[crbatch];
     for (int i=0; i<crbatch; i++) categories[i] = i;
 
     if (me == 0) {

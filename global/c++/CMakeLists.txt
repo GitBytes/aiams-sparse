@@ -56,5 +56,8 @@ endif()
 
 #FIXME:Works upto 10 ranks
 add_executable (sprs_dnn.x sprs_dnn.cpp)
+add_executable (graph_test.x graph_test.cpp)
 ga_add_parallel_test(sprs_dnn sprs_dnn.x)
+ga_add_parallel_test(graph_test graph_test.x)
 target_link_libraries(sprs_dnn.x ga)
+target_link_libraries(graph_test.x ga)

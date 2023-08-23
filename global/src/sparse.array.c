@@ -3634,4 +3634,4 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
   free(jdx);
   return ret;
 }
-#undef SPRS_REAL_ACTIVATE
+#undef SPRS_REAL_ACTIVATE_M

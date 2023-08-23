@@ -326,11 +326,12 @@ class Graph
           GraphWeight zero = 0.0;
           GraphWeight one = 1.0;
           GraphElem *mask = new GraphElem[lnv_];
+          int ncnt = 0;
           for (i=0; i<lnv_; i++) mask[i] = 0;
           for (i=0; i<lnv_; i++) {
-            GraphElem nghbr = edge_indices_[i];
+            GraphElem nghbr = edge_indices_[i+1]-edge_indices_[i];
             GraphElem idx = joffset+i;
-            for (j=0; j<nghbr; i++) {
+            for (j=0; j<nghbr; j++) {
               GraphElem jdx = edge_list_[offset+j].tail_;
               if (idx == jdx) {
                 mask[i] = 1;
@@ -340,6 +341,7 @@ class Graph
 #else
               NGA_Sprs_array_add_element64(s_a,idx,jdx,&edge_list_[offset+j].weight_);
 #endif
+              ncnt++;
             }
             offset += nghbr;
           }
@@ -421,7 +423,7 @@ class BinaryEdgeList
             M_local_ = ((M_*(me + 1)) / nprocs) - ((M_*me) / nprocs); 
 
             // create local graph
-            Graph *g = new Graph(M_local_, 0, M_, N_);
+            Graph *g = new Graph(M_local_, 0, M_, N_, comm_);
 
             // Let N = array length and P = number of processors.
             // From j = 0 to P-1,
@@ -761,7 +763,7 @@ class GenerateRGG
             assert(hi > lo);
 
             // measure the time to generate random numbers
-            MPI_Barrier(MPI_COMM_WORLD);
+            MPI_Barrier(comm_);
             double st = MPI_Wtime();
 
             if (!isLCG) {

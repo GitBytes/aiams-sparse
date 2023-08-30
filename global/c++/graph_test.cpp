@@ -35,7 +35,13 @@ int main(int argc, char* argv[]) {
 
   NGA_Sprs_array_export(s_a,"graph.matrix");
 
+  double td0 = MPI_Wtime();
   int s_b = NGA_Sprs_array_matmat_multiply(s_a, s_a);
+  double td1 = MPI_Wtime();
+  double td = td1 - td0, tdt = 0.0;
+  MPI_Reduce(&td, &tdt, 1, MPI_DOUBLE, MPI_SUM, 0, comm);
+  if (me == 0)  
+      std::cout << "Average time to perform GA SpGEMM (secs.): " << (tdt / nprocs) << std::endl;
 
   NGA_Sprs_array_destroy(s_a);
   NGA_Sprs_array_destroy(s_b);

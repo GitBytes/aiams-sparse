@@ -35,7 +35,10 @@ int main(int argc, char* argv[]) {
 
   NGA_Sprs_array_export(s_a,"graph.matrix");
 
+  int s_b = NGA_Sprs_array_matmat_multiply(s_a, s_a);
+
   NGA_Sprs_array_destroy(s_a);
+  NGA_Sprs_array_destroy(s_b);
   GA_Terminate();
   MPI_Finalize();
   return 0;

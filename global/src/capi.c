@@ -3786,6 +3786,14 @@ int NGA_Sprs_array_matmat_multiply(int s_a, int s_b)
   return (int)wnga_sprs_array_matmat_multiply(sa, sb);
 }
 
+int NGA_Sprs_array_sprsdns_multiply(int s_a, int g_b)
+{
+  int g_c;
+  Integer sa = (Integer)s_a;
+  Integer gb = (Integer)g_b;
+  return (int)wnga_sprs_array_sprsdns_multiply(sa, gb, 1);
+}
+
 int NGA_Sprs_array_activate_ReLU(int s_a, void *bias, int **categories,
     int *features)
 {

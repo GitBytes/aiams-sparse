@@ -9,7 +9,7 @@
 
 #define WRITE_VTK
 #define CG_SOLVE 1
-#define NDIM 16 //1024
+#define NDIM 1024
 
 /**
  *  Solve Laplace's equation on a cubic domain using the sparse matrix
@@ -168,7 +168,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type)
 
   /* loop over all columns in column block and add elements for each column.
    * Currently assume that each column has 5 elements, one on the diagonal 
-   * and 4 others off the diagonl. Final matrix is partitioned into row blocks
+   * and 4 others off the diagonal. Final matrix is partitioned into row blocks
    * so this guarantees that sorting routines for elements are tested */
   skip_len = dim/nskip;
   if (skip_len < 2)  {
@@ -194,6 +194,118 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type)
   if (NGA_Sprs_array_assemble(*s_a) && me == 0) {
     printf("\n  Sparse array assembly completed\n\n");
   }
+  free(d_val);
+  free(o_val);
+}
+
+/**
+ * subroutine to set up a dense matrix for testing purposes
+ * @param g_a dense matrix handle
+ * @param a pointer to a regular matrix that is equivalent to g_a
+ * @param dim dimension of sparse matrix
+ * @param type data type used by sparse matrix
+ */
+void setup_dense_matrix(int *g_a, void **a, int64_t dim, int type)
+{
+  int64_t jlo, jhi, idx; 
+  int me = GA_Nodeid();
+  int nprocs = GA_Nnodes();
+  int64_t i, j;
+  int64_t skip_len;
+  void *d_val, *o_val;
+  int size;
+  int nskip = 5;
+  int two = 2;
+  int dims[2],lo[2],hi[2],ld[2];
+
+  if (me == 0) {
+    printf("\n  Create dense matrix of size %ld x %ld\n",dim,dim);
+  }
+
+  /* Create dense matrix */
+  *g_a = NGA_Create_handle();
+  dims[0] = dim;
+  dims[1] = dim;
+  NGA_Set_data(*g_a,two,dims,type);
+  NGA_Allocate(*g_a);
+
+  /* set up data values. Diagonal values are 2, off-diagonal values are -1 */
+  if (type == C_INT) {
+    size = sizeof(int);
+  } else if (type == C_LONG) {
+    size = sizeof(long);
+  } else if (type == C_LONGLONG) {
+    size = sizeof(long long);
+  } else if (type == C_FLOAT) {
+    size = sizeof(float);
+  } else if (type == C_DBL) {
+    size = sizeof(double);
+  } else if (type == C_SCPL) {
+    size = 2*sizeof(float);
+  } else if (type == C_DCPL) {
+    size = 2*sizeof(double);
+  }
+
+  /* allocate local buffer */
+  *a = malloc(dim*dim*size);
+  memset(*a,0,dim*dim*size);
+
+  d_val = malloc(size);
+  o_val = malloc(size);
+
+  if (type == C_INT) {
+    *((int*)(d_val)) = 2;
+    *((int*)(o_val)) = -1;
+  } else if (type == C_LONG) {
+    *((long*)(d_val)) = 2;
+    *((long*)(o_val)) = -1;
+  } else if (type == C_LONGLONG) {
+    *((long long*)(d_val)) = 2;
+    *((long long*)(o_val)) = -1;
+  } else if (type == C_FLOAT) {
+    *((float*)(d_val)) = 2.0;
+    *((float*)(o_val)) = -1.0;
+  } else if (type == C_DBL) {
+    *((double*)(d_val)) = 2.0;
+    *((double*)(o_val)) = -1.0;
+  } else if (type == C_SCPL) {
+    ((float*)d_val)[0]= 2.0;
+    ((float*)d_val)[1]= 0.0;
+    ((float*)o_val)[0]= -1.0;
+    ((float*)o_val)[1]= 0.0;
+  } else if (type == C_DCPL) {
+    ((double*)d_val)[0]= 2.0;
+    ((double*)d_val)[1]= 0.0;
+    ((double*)o_val)[0]= -1.0;
+    ((double*)o_val)[1]= 0.0;
+  }
+
+  skip_len = dim/nskip;
+  if (skip_len < 2)  {
+    nskip = dim/2;
+    skip_len = dim/nskip;
+  }
+  /* set all values in local buffer */
+  for (j=0; j<dim; j++) {
+    memcpy(*a+size*(j+j*dim),d_val,size);
+    for (i=0; i<nskip-1; i++) {
+      int idx = (j+(i+1)*skip_len)%dim;
+      memcpy(*a+size*(j+idx*dim),o_val,size);
+    }
+  }
+
+  /* copy values in local buffer to global array */
+  if (me == 0) {
+    lo[0] = 0;
+    hi[0] = dim-1;
+    ld[0] = dim;
+    lo[1] = 0;
+    hi[1] = dim-1;
+    ld[1] = dim;
+    NGA_Put(*g_a,lo,hi,*a,ld);
+  }
+  GA_Sync();
+
   free(d_val);
   free(o_val);
 }
@@ -406,7 +518,7 @@ void setup_diag_matrix(int *g_d, void **d, int64_t dim, int type)
 
 void matrix_test(int type)
 {
-  int s_a, s_b, s_c, g_d;
+  int s_a, s_b, s_c, g_b, g_c, g_d;
   int64_t dim = NDIM;
   int me = GA_Nodeid();
   int nprocs = GA_Nnodes();
@@ -420,8 +532,10 @@ void matrix_test(int type)
   int ok;
   char op[2],plus[2];
   void *shift_val;
-  void *a, *b, *c, *d;
+  void *a, *b, *c, *cp, *d;
+  int *ab;
   double tbeg, time;
+  int64_t lo[2],hi[2],tld[2];
   
   /* create sparse matrix */
   setup_matrix(&s_a, &a, dim, type);
@@ -1098,7 +1212,7 @@ void matrix_test(int type)
   NGA_Sprs_array_destroy(s_b);
   s_b = NGA_Sprs_array_matmat_multiply(s_c, s_a);
 
-  int *ab = (int*)malloc(dim*dim*sizeof(int));
+  ab = (int*)malloc(dim*dim*sizeof(int));
   for (i=0; i<dim*dim; i++) ab[i] = 0;
   nz_map = (int*)malloc(dim*dim*sizeof(int));
   for (i=0; i<dim*dim; i++) nz_map[i] = 0;
@@ -1463,6 +1577,223 @@ void matrix_test(int type)
     free(categories);
   }
   free(nz_map);
+
+  /* create sparse matrix A */
+  setup_matrix(&s_a, &a, dim, type);
+#if 0
+  if (me==0 && type == C_SCPL) {
+    printf("Dense matrix A\n\n");
+    for (i=0; i<dim; i++) {
+      printf("row[%2d]: ",i);
+      for (j=0; j<dim; j++) {
+        printf(" (%2.0f,%2.0f)",((float*)a)[2*(j+i*dim)],((float*)a)[2*(j+i*dim)+1]);
+      }
+      printf("\n");
+    }
+  }
+  NGA_Sprs_array_export(s_a,"c_mat.txt");
+#endif
+  /* create dense matrix B */
+  setup_dense_matrix(&g_b, &b, dim, type);
+#if 0
+  if (me==0 && type == C_SCPL) {
+    printf("Dense matrix B\n\n");
+    for (i=0; i<dim; i++) {
+      printf("row[%2d]: ",i);
+      for (j=0; j<dim; j++) {
+        printf(" (%2.0f,%2.0f)",((float*)b)[2*(j+i*dim)],((float*)b)[2*(j+i*dim)+1]);
+      }
+      printf("\n");
+    }
+  }
+//  GA_Print(g_b);
+#endif
+
+  /* multiply sparse matrix A times dense matrix B */
+  tbeg = GA_Wtime();
+  g_c = NGA_Sprs_array_sprsdns_multiply(s_a, g_b);
+  time = GA_Wtime()-tbeg;
+
+  /* Do regular matrix-matrix multiply of A and B */
+  if (type == C_INT) {
+    c = malloc(dim*dim*sizeof(int));
+    memset(c,0,dim*dim*sizeof(int));
+  } else if (type == C_LONG) {
+    c = malloc(dim*dim*sizeof(long));
+    memset(c,0,dim*dim*sizeof(long));
+  } else if (type == C_LONGLONG) {
+    c = malloc(dim*dim*sizeof(long long));
+    memset(c,0,dim*dim*sizeof(long long));
+  } else if (type == C_FLOAT) {
+    c = malloc(dim*dim*sizeof(float));
+    memset(c,0,dim*dim*sizeof(float));
+  } else if (type == C_DBL) {
+    c = malloc(dim*dim*sizeof(double));
+    memset(c,0,dim*dim*sizeof(double));
+  } else if (type == C_SCPL) {
+    c = malloc(dim*dim*2*sizeof(float));
+    memset(c,0,dim*dim*2*sizeof(float));
+  } else if (type == C_DCPL) {
+    c = malloc(dim*dim*2*sizeof(double));
+    memset(c,0,dim*dim*2*sizeof(double));
+  }
+
+#define REAL_MATMAT_MULTIPLY_M(_type, _a, _b, _c, _dim)     \
+{                                                           \
+  int _i, _j, _k;                                           \
+  _type *_aa = (_type*)_a;                                  \
+  _type *_bb = (_type*)_b;                                  \
+  _type *_cc = (_type*)_c;                                  \
+  for (_i=0; _i<_dim; _i++) {                               \
+    for (_j=0; _j<_dim; _j++) {                             \
+      _cc[_j+_i*_dim] = (_type)0;                           \
+      for(_k=0; _k<_dim; _k++) {                            \
+        _cc[_j+_i*_dim] += _aa[_k+_i*_dim]*_bb[_j+_k*_dim]; \
+      }                                                     \
+    }                                                       \
+  }                                                         \
+}
+
+#define COMPLEX_MATMAT_MULTIPLY_M(_type, _a, _b, _c, _dim)  \
+{                                                           \
+  int _i, _j, _k;                                           \
+  _type *_aa = (_type*)_a;                                  \
+  _type *_bb = (_type*)_b;                                  \
+  _type *_cc = (_type*)_c;                                  \
+  _type _ar, _ai, _br, _bi;                                 \
+  for (_i=0; _i<_dim; _i++) {                               \
+    for (_j=0; _j<_dim; _j++) {                             \
+      _cc[2*(_j+_i*_dim)] = (_type)0;                       \
+      _cc[2*(_j+_i*_dim)+1] = (_type)0;                     \
+      for(_k=0; _k<_dim; _k++) {                            \
+        _ar = _aa[2*(_k+_i*_dim)];                          \
+        _ai = _aa[2*(_k+_i*_dim)+1];                        \
+        _br = _bb[2*(_j+_k*_dim)];                          \
+        _bi = _bb[2*(_j+_k*_dim)+1];                        \
+        _cc[2*(_j+_i*_dim)] += _ar*_br-_ai*_bi;             \
+        _cc[2*(_j+_i*_dim)+1] += _ar*_bi+_ai*_br;           \
+      }                                                     \
+    }                                                       \
+  }                                                         \
+}
+
+  if (type == C_INT) {
+    REAL_MATMAT_MULTIPLY_M(int, a, b, c, dim);
+  } else if (type == C_LONG) {
+    REAL_MATMAT_MULTIPLY_M(long, a, b, c, dim);
+  } else if (type == C_LONGLONG) {
+    REAL_MATMAT_MULTIPLY_M(long long, a, b, c, dim);
+  } else if (type == C_FLOAT) {
+    REAL_MATMAT_MULTIPLY_M(float, a, b, c, dim);
+  } else if (type == C_DBL) {
+    REAL_MATMAT_MULTIPLY_M(double, a, b, c, dim);
+  } else if (type == C_SCPL) {
+    COMPLEX_MATMAT_MULTIPLY_M(float, a, b, c, dim);
+  } else if (type == C_DCPL) {
+    COMPLEX_MATMAT_MULTIPLY_M(double, a, b, c, dim);
+  }
+#if 0
+  if (me==0 && type == C_SCPL) {
+    printf("Dense matrix C\n\n");
+    for (i=0; i<dim; i++) {
+      printf("row[%2d]: ",i);
+      for (j=0; j<dim; j++) {
+        printf(" (%2.0f,%2.0f)",((float*)c)[2*(j+i*dim)],((float*)c)[2*(j+i*dim)+1]);
+      }
+      printf("\n");
+    }
+  }
+#endif
+
+
+#undef REAL_MATMAT_MULTIPLY_M
+#undef COMPLEX_MATMAT_MULTIPLY_M
+
+  NGA_Sprs_array_destroy(s_a);
+  NGA_Destroy(g_b);
+
+  if (type == C_INT) {
+    cp = malloc(dim*dim*sizeof(int));
+    for (i=0; i<dim*dim; i++) ((int*)cp)[i] = 0;
+  } else if (type == C_LONG) {
+    cp = malloc(dim*dim*sizeof(long));
+    for (i=0; i<dim*dim; i++) ((long*)cp)[i] = 0;
+  } else if (type == C_LONGLONG) {
+    cp = malloc(dim*dim*sizeof(long long));
+    for (i=0; i<dim*dim; i++) ((long long*)cp)[i] = 0;
+  } else if (type == C_FLOAT) {
+    cp = malloc(dim*dim*sizeof(float));
+    for (i=0; i<dim*dim; i++) ((float*)cp)[i] = 0.0;
+  } else if (type == C_DBL) {
+    cp = malloc(dim*dim*sizeof(double));
+    for (i=0; i<dim*dim; i++) ((double*)cp)[i] = 0.0;
+  } else if (type == C_SCPL) {
+    cp = malloc(dim*dim*2*sizeof(float));
+    for (i=0; i<2*dim*dim; i++) ((float*)cp)[i] = 0.0;
+  } else if (type == C_DCPL) {
+    cp = malloc(dim*dim*2*sizeof(double));
+    for (i=0; i<2*dim*dim; i++) ((double*)cp)[i] = 0.0;
+  }
+  /* Compare results from regular matrix-matrix multiply with
+   * sparse-dense matrix-matrix multiply */
+  ok = 1;
+  lo[0] = 0;
+  hi[0] = dim-1;
+  lo[1] = 0;
+  hi[1] = dim-1;
+  tld[0] = dim;
+  tld[1] = dim;
+  NGA_Get64(g_c,lo,hi,cp,tld);
+  GA_Sync();
+
+  /* Compare contents of c and cp (sprsdns multiply vs serial multiply) */
+  ok = 1;
+  if (type == C_INT) {
+    for (i=0; i<dim*dim; i++) {
+      if (((int*)c)[i] != ((int*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_LONG) {
+    for (i=0; i<dim*dim; i++) {
+      if (((long*)c)[i] != ((long*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_LONGLONG) {
+    for (i=0; i<dim*dim; i++) {
+      if (((long long*)c)[i] != ((long long*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_FLOAT) {
+    for (i=0; i<dim*dim; i++) {
+      if (((float*)c)[i] != ((float*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_DBL) {
+    for (i=0; i<dim*dim; i++) {
+      if (((double*)c)[i] != ((double*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_SCPL) {
+    for (i=0; i<2*dim*dim; i++) {
+      if (((float*)c)[i] != ((float*)cp)[i]) ok = 0;
+    }
+  } else if (type == C_DCPL) {
+    for (i=0; i<2*dim*dim; i++) {
+      if (((double*)c)[i] != ((double*)cp)[i]) ok = 0;
+    }
+  }
+
+  free(a);
+  free(b);
+  free(c);
+  free(cp);
+  GA_Igop(&ok,1,op);
+  GA_Dgop(&time,1,plus);
+  time /= (double)nprocs;
+  if (me == 0) {
+    if (ok) {
+      printf("    **Sparse-dense matrix-matrix multiply operation PASSES**\n");
+      printf("    Time for sparse-dense matrix-matrix"
+          " multiply operation: %16.8f\n",time);
+    } else {
+      printf("    **Sparse-dense matrix-matrix multiply operation FAILS**\n");
+    }
+  }
 }
 
 int main(int argc, char **argv) {
@@ -1486,11 +1817,11 @@ int main(int argc, char **argv) {
   /**
    * Test different data types
    */
-#if 1
   if (me == 0) {
     printf("\nTesting matrices of type int\n");
   }
   matrix_test(C_INT);
+#if 1
 
   if (me == 0) {
     printf("\nTesting matrices of type long\n");
@@ -1502,13 +1833,11 @@ int main(int argc, char **argv) {
   }
   matrix_test(C_LONGLONG);
 
-#endif
   if (me == 0) {
     printf("\nTesting matrices of type float\n");
   }
   matrix_test(C_FLOAT);
 
-#if 1
   if (me == 0) {
     printf("\nTesting matrices of type double\n");
   }

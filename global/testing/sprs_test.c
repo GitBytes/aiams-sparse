@@ -516,7 +516,7 @@ void setup_diag_matrix(int *g_d, void **d, int64_t dim, int type)
   }
 }
 
-void matrix_test(int type)
+int matrix_test(int type)
 {
   int s_a, s_b, s_c, g_b, g_c, g_d;
   int64_t dim = NDIM;
@@ -536,6 +536,7 @@ void matrix_test(int type)
   int *ab;
   double tbeg, time;
   int64_t lo[2],hi[2],tld[2];
+  int all_ok = 1;
   
   /* create sparse matrix */
   setup_matrix(&s_a, &a, dim, type);
@@ -600,6 +601,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix get diagonal operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
   NGA_Destroy(g_d);
 
   /**
@@ -688,6 +690,7 @@ void matrix_test(int type)
       printf("\n    **Sparse matrix shift diagonal operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
   NGA_Destroy(g_d);
 
   NGA_Sprs_array_destroy(s_a);
@@ -819,6 +822,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix right diagonal multiply operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
 
   NGA_Sprs_array_destroy(s_a);
   free(a);
@@ -949,6 +953,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix left diagonal multiply operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
 
   NGA_Sprs_array_destroy(s_a);
   free(a);
@@ -1112,6 +1117,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix get block operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
 
   NGA_Sprs_array_destroy(s_a);
   free(a);
@@ -1349,6 +1355,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix-matrix multiply operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
 
   for (i=0; i<dim*dim; i++) nz_map[i] = 0;
   time = 0.0;
@@ -1414,6 +1421,7 @@ void matrix_test(int type)
       printf("    **Sparse matrix get block operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
   free(a);
   free(b);
   free(c);
@@ -1507,6 +1515,7 @@ void matrix_test(int type)
         printf("    **Sparse matrix ReLU operation FAILS**\n");
       }
     }
+    if (!ok) all_ok = 0;
 
     for (i=0; i<dim*dim; i++) nz_map[i] = 0;
     time = 0.0;
@@ -1572,6 +1581,7 @@ void matrix_test(int type)
         printf("    **Sparse matrix get block operation FAILS**\n");
       }
     }
+    if (!ok) all_ok = 0;
     NGA_Sprs_array_destroy(s_a);
     free(a);
     free(categories);
@@ -1794,10 +1804,13 @@ void matrix_test(int type)
       printf("    **Sparse-dense matrix-matrix multiply operation FAILS**\n");
     }
   }
+  if (!ok) all_ok = 0;
+  return all_ok;
 }
 
 int main(int argc, char **argv) {
   int me,nproc;
+  int ok = 1;
 
   /**
    * Initialize GA
@@ -1820,41 +1833,46 @@ int main(int argc, char **argv) {
   if (me == 0) {
     printf("\nTesting matrices of type int\n");
   }
-  matrix_test(C_INT);
+  ok = ok &&  matrix_test(C_INT);
 #if 1
 
   if (me == 0) {
     printf("\nTesting matrices of type long\n");
   }
-  matrix_test(C_LONG);
+  ok = ok && matrix_test(C_LONG);
 
   if (me == 0) {
     printf("\nTesting matrices of type long long\n");
   }
-  matrix_test(C_LONGLONG);
+  ok = ok && matrix_test(C_LONGLONG);
 
   if (me == 0) {
     printf("\nTesting matrices of type float\n");
   }
-  matrix_test(C_FLOAT);
+  ok = ok && matrix_test(C_FLOAT);
 
   if (me == 0) {
     printf("\nTesting matrices of type double\n");
   }
-  matrix_test(C_DBL);
+  ok = ok && matrix_test(C_DBL);
 
   if (me == 0) {
     printf("\nTesting matrices of type single complex\n");
   }
-  matrix_test(C_SCPL);
+  ok = ok && matrix_test(C_SCPL);
 
   if (me == 0) {
     printf("\nTesting matrices of type double complex\n");
   }
-  matrix_test(C_DCPL);
+  ok = ok && matrix_test(C_DCPL);
 #endif
   if (me == 0) {
     printf("\nSparse matrix tests complete\n\n");
+    if (ok) {
+      printf("All tests PASSED\n");
+    } else {
+      printf("Some tests FAILED\n");
+    }
   }
 
   NGA_Terminate();

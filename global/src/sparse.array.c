@@ -3627,10 +3627,18 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     Integer _ncols = _iptr_a[_ii+1]-_iptr_a[_ii];                    \
     for (_k=0; _k<_ncols; _k++) {                                    \
       _kk = _jptr_a[_iptr_a[_ii]+_k]-_jlo_a;                         \
-      for (_j=_lo_b; _j<=_hi_b; _j++) {                              \
-        ((_type*)_ptr_c)[(_j-_lo_b) + (_i-_ilo_a)*_ld_c]             \
-          += ((_type*)_ptr_a)[_iptr_a[_ii]+_k]                       \
-          *((_type*)_ptr_b)[_kk*_ld_b+(_j-_lo_b)];                   \
+      if (trans) {                                                   \
+        for (_j=_lo_b; _j<=_hi_b; _j++) {                            \
+          ((_type*)_ptr_c)[(_j-_lo_b) + (_i-_ilo_a)*_ld_c]           \
+            += ((_type*)_ptr_a)[_iptr_a[_ii]+_k]                     \
+            *((_type*)_ptr_b)[_kk*_ld_b+(_j-_lo_b)];                 \
+        }                                                            \
+      } else {                                                       \
+        for (_j=_lo_b; _j<=_hi_b; _j++) {                            \
+          ((_type*)_ptr_c)[_ld_c*(_j-_lo_b) + (_i-_ilo_a)]           \
+            += ((_type*)_ptr_a)[_iptr_a[_ii]+_k]                     \
+            *((_type*)_ptr_b)[_kk+(_j-_lo_b)*_ld_b];                 \
+        }                                                            \
       }                                                              \
     }                                                                \
   }                                                                  \
@@ -3646,16 +3654,30 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     Integer _ncols = _iptr_a[_ii+1]-_iptr_a[_ii];                    \
     for (_k=0; _k<_ncols; _k++) {                                    \
       _kk = _jptr_a[_iptr_a[_ii]+_k]-_jlo_a;                         \
-      for (_j=_lo_b; _j<=_hi_b; _j++) {                              \
-        _type _ra, _ia, _rb, _ib, _rc, _ic;                          \
-        _ra = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)];                 \
-        _ia = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)+1];               \
-        _rb = ((_type*)_ptr_b)[2*(_kk*_ld_b+(_j-_lo_b))];            \
-        _ib = ((_type*)_ptr_b)[2*(_kk*_ld_b+(_j-_lo_b))+1];          \
-        ((_type*)_ptr_c)[2*((_j-_lo_b) + (_i-_ilo_a)*_ld_c)]         \
-          += _ra*_rb-_ia*_ib;                                        \
-        ((_type*)_ptr_c)[2*((_j-_lo_b) + (_i-_ilo_a)*_ld_c)+1]       \
-          += _ia*_rb+_ra*_ib;                                        \
+      if (trans) {                                                   \
+        for (_j=_lo_b; _j<=_hi_b; _j++) {                            \
+          _type _ra, _ia, _rb, _ib, _rc, _ic;                        \
+          _ra = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)];               \
+          _ia = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)+1];             \
+          _rb = ((_type*)_ptr_b)[2*(_kk*_ld_b+(_j-_lo_b))];          \
+          _ib = ((_type*)_ptr_b)[2*(_kk*_ld_b+(_j-_lo_b))+1];        \
+          ((_type*)_ptr_c)[2*((_j-_lo_b) + (_i-_ilo_a)*_ld_c)]       \
+            += _ra*_rb-_ia*_ib;                                      \
+          ((_type*)_ptr_c)[2*((_j-_lo_b) + (_i-_ilo_a)*_ld_c)+1]     \
+            += _ia*_rb+_ra*_ib;                                      \
+        }                                                            \
+      } else {                                                       \
+        for (_j=_lo_b; _j<=_hi_b; _j++) {                            \
+          _type _ra, _ia, _rb, _ib, _rc, _ic;                        \
+          _ra = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)];               \
+          _ia = ((_type*)_ptr_a)[2*(_iptr_a[_ii]+_k)+1];             \
+          _rb = ((_type*)_ptr_b)[2*(_kk+(_j-_lo_b)*_ld_b)];          \
+          _ib = ((_type*)_ptr_b)[2*(_kk+(_j-_lo_b)*_ld_b)+1];        \
+          ((_type*)_ptr_c)[2*((_j-_lo_b)*_ld_c + (_i-_ilo_a))]       \
+            += _ra*_rb-_ia*_ib;                                      \
+          ((_type*)_ptr_c)[2*((_j-_lo_b)*_ld_c + (_i-_ilo_a))+1]     \
+            += _ia*_rb+_ra*_ib;                                      \
+        }                                                            \
       }                                                              \
     }                                                                \
   }                                                                  \
@@ -3812,30 +3834,6 @@ Integer pnga_sprs_array_sprsdns_multiply(Integer s_a, Integer g_b, Integer trans
       Integer ii,jlen;
       n = SPA[hdl_a].blkidx[nn];
       /* calculate values of jlo and jhi for block in g_b */
-#if 0
-      jlo = (jdim*n)/nprocs;
-      while ((jlo*nprocs)/jdim < n) {
-        jlo++;
-      }
-      while ((jlo*nprocs)/jdim > n) {
-        jlo--;
-      }
-      if ((jlo*nprocs)/jdim != n) {
-        jlo++;
-      }
-      if (n < nprocs-1) {
-        jhi = (jdim*(n+1))/nprocs;
-        while ((jhi*nprocs)/jdim < n+1) {
-          jhi++;
-        }
-        while ((jhi*nprocs)/jdim > n+1) {
-          jhi--;
-        }
-        jhi--;
-      } else {
-        jhi = jdim-1;
-      }
-#endif
       if (trans) {
         ld_c[0] = jdim;
         ld_c[1] = thi_c[1]-tlo_c[1]+1;
@@ -3878,43 +3876,26 @@ Integer pnga_sprs_array_sprsdns_multiply(Integer s_a, Integer g_b, Integer trans
         /* now have access to blocks from A, B, and C. Perform block
          * multiplication */
         if (type == C_INT) {
-//          REAL_SPRSDNS_MULTIPLY_M(int,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
-//              idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
-{                                                                    
-  Integer _i, _j, _k, _ii, _jj, _kk;                                 
-  Integer _ld_b = thi_b[1]-tlo_b[1]+1;                                   
-  printf("p[%d] ld_c[0]: %d\n",me,ld_c[0]);
-  for (_i=ilo_a; _i<=ihi_a; _i++) {                                
-    _ii = _i -ilo_a;                                                
-    Integer _ncols = idx_a[_ii+1]-idx_a[_ii];                    
-    for (_k=0; _k<_ncols; _k++) {                                    
-      _kk = jdx_a[idx_a[_ii]+_k]-jlo_a;                          
-      for (_j=tlo_b[1]; _j<=thi_b[1]; _j++) {                            
-        ((int*)data_c)[(_i-ilo_a) + (_j-tlo_b[1])*ld_c[0]]            
-          += ((int*)data_a)[idx_a[_ii]+_k]                        
-          *((int*)buf_b)[(_j-tlo_b[1]) + _kk*_ld_b];                  
-      }                                                              
-    }                                                                
-  }                                                                  
-}
+          REAL_SPRSDNS_MULTIPLY_M(int,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],thi_b[0],
+              idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_LONG) {
-          REAL_SPRSDNS_MULTIPLY_M(long,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
+          REAL_SPRSDNS_MULTIPLY_M(long,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],thi_b[0],
               idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_LONGLONG) {
-          REAL_SPRSDNS_MULTIPLY_M(long long,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
-              idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
+          REAL_SPRSDNS_MULTIPLY_M(long long,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],
+              thi_b[0],idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_FLOAT) {
-          REAL_SPRSDNS_MULTIPLY_M(float,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
+          REAL_SPRSDNS_MULTIPLY_M(float,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],thi_b[0],
               idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_DBL) {
-          REAL_SPRSDNS_MULTIPLY_M(double,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
+          REAL_SPRSDNS_MULTIPLY_M(double,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],thi_b[0],
               idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_SCPL) {
-          COMPLEX_SPRSDNS_MULTIPLY_M(float,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
-              idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
+          COMPLEX_SPRSDNS_MULTIPLY_M(float,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],
+              thi_b[0],idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         } else if (type == C_DCPL) {
-          COMPLEX_SPRSDNS_MULTIPLY_M(double,ilo_a,ihi_a,jlo_a,jhi_a,lo_b[1],hi_b[1],
-              idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
+          COMPLEX_SPRSDNS_MULTIPLY_M(double,ilo_a,ihi_a,jlo_a,jhi_a,tlo_b[0],
+              thi_b[0],idx_a,jdx_a,data_a,buf_b,data_c,ld_c[0]);
         }
       } else {
         int64_t *idx_a = (int64_t*)iptr_a;

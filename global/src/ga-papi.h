@@ -419,4 +419,6 @@ extern logical pnga_sprs_array_activate_relu(Integer s_a, void *bias,
     void **categories, void *features);
 extern Integer pnga_sprs_array_sprsdns_multiply(Integer s_a, Integer g_b,
     Integer trans);
+extern Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b,
+    Integer trans);
 #endif /* PAPI_H_ */

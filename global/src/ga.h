@@ -363,6 +363,7 @@ extern void          NGA_Sprs_array_matvec_multiply(int s_a, int g_a, int g_v);
 extern void          NGA_Sprs_array_row_distribution(int s_a, int iproc, int *lo, int *hi);
 extern void          NGA_Sprs_array_shift_diag(int s_a, void *shift);
 extern int           NGA_Sprs_array_sprsdns_multiply(int s_a, int g_b);
+extern int           NGA_Sprs_array_dnssprs_multiply(int g_a, int s_b);
 extern void          NGA_Strided_acc(int g_a, int lo[], int hi[], int skip[], void* buf, int ld[], void *alpha); 
 extern void          NGA_Strided_get(int g_a, int lo[], int hi[], int skip[], void* buf, int ld[]); 
 extern void          NGA_Strided_put(int g_a, int lo[], int hi[], int skip[], void* buf, int ld[]); 

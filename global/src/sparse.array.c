@@ -4327,3 +4327,707 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
 }
 #undef REAL_DNSSPRS_MULTIPLY_M
 #undef COMPLEX_DNSSPRS_MULTIPLY_M
+
+#define SPRS_REAL_ELEMENTWISE_MULTIPLY_M(_type)                       \
+{                                                                     \
+  Integer _i, _j, _k, _ii, _jj;                                       \
+  for (_i=ilo; _i<=ihi; _i++) {                                       \
+    /* create hash map to store j-indices of matrix B row */          \
+    Integer *_jtop;                                                   \
+    Integer *_jlist;                                                  \
+    Integer _ncols_a, _ncols_b;                                       \
+    _ii = _i-ilo;                                                     \
+    _ncols_a = idx_a[_ii+1]-idx_a[_ii];                               \
+    _ncols_b = idx_b[_ii+1]-idx_b[_ii];                               \
+    if (_ncols_b == 0 || _ncols_a == 0) continue;                     \
+    _jtop = (Integer*)malloc(_ncols_b*sizeof(Integer));               \
+    _jlist = (Integer*)malloc(_ncols_b*sizeof(Integer));              \
+    for (_j=0; _j<_ncols_b; _j++) _jtop[_j] = -1;                     \
+    for (_j=0; _j<_ncols_b; _j++) {                                   \
+      _jj = jdx_b[idx_b[_ii]+_j];                                     \
+      _k = _jj%_ncols_b;                                              \
+      _jlist[_j] = _jtop[_k];                                         \
+      _jtop[_k] = _j;                                                 \
+    }                                                                 \
+    /* scan through all non-zero elements of row in A and see if      \
+     * there is a corresponding j-index for B */                      \
+    for (_j=0; _j<_ncols_a; _j++) {                                   \
+      Integer _kk = -1;                                               \
+      _jj = jdx_a[idx_a[_ii]+_j];                                     \
+      /* Find out if there is a corresponding non-zero entry in B */  \
+      _k = _jj%_ncols_b;                                              \
+      _k = _jtop[_k];                                                 \
+      _kk = -1;                                                       \
+      while (_k > -1) {                                               \
+        if (jdx_b[idx_b[_ii]+_k] == _jj) {                            \
+          _kk = _k;                                                   \
+          break;                                                      \
+        }                                                             \
+        _k = _jlist[_k];                                              \
+      }                                                               \
+      /* Found matching j-indices. Do multiplication and store product\
+       * in list */                                                   \
+      if (_kk > -1) {                                                 \
+        _type _val_a = ((_type*)data_a)[idx_a[_ii]+_j];               \
+        _type _val_b = ((_type*)data_b)[idx_b[_ii]+_kk];              \
+        ((_type*)data)[lcnt] = _val_a*_val_b;                         \
+        idx[lcnt] = _i;                                               \
+        jdx[lcnt] = _jj;                                              \
+        ldx = (_i*jdim+_jj)%bufsize;                                  \
+        if (lcnt >= bufsize) {                                        \
+          printf("p[%d] LCNT out of range: %d bufsize: %d\n",me,      \
+              lcnt,bufsize);                                          \
+        }                                                             \
+        list[lcnt] = top[ldx];                                        \
+        top[ldx] = lcnt;                                              \
+        lcnt++;                                                       \
+      }                                                               \
+    }                                                                 \
+    free(_jtop);                                                      \
+    free(_jlist);                                                     \
+  }                                                                   \
+}
+
+#define SPRS_COMPLEX_ELEMENTWISE_MULTIPLY_M(_type)                    \
+{                                                                     \
+  Integer _i, _j, _k, _ii, _jj;                                       \
+  for (_i=ilo; _i<=ihi; _i++) {                                       \
+    /* create hash map to store j-indices of matrix B row */          \
+    Integer *_jtop;                                                   \
+    Integer *_jlist;                                                  \
+    Integer _ncols_a, _ncols_b;                                       \
+    _ii = _i-ilo;                                                     \
+    _ncols_a = idx_a[_ii+1]-idx_a[_ii];                               \
+    _ncols_b = idx_b[_ii+1]-idx_b[_ii];                               \
+    if (_ncols_b == 0 || _ncols_a == 0) continue;                     \
+    _jtop = (Integer*)malloc(_ncols_b*sizeof(Integer));               \
+    _jlist = (Integer*)malloc(_ncols_b*sizeof(Integer));              \
+    for (_j=0; _j<_ncols_b; _j++) _jtop[_j] = -1;                     \
+    for (_j=0; _j<_ncols_b; _j++) {                                   \
+      _jj = jdx_b[idx_b[_ii]+_j];                                     \
+      _k = _jj%_ncols_b;                                              \
+      _jlist[_j] = _jtop[_k];                                         \
+      _jtop[_k] = _j;                                                 \
+    }                                                                 \
+    /* scan through all non-zero elements of row in A and see if      \
+     * there is a corresponding j-index for B */                      \
+    for (_j=0; _j<_ncols_a; _j++) {                                   \
+      Integer _kk = -1;                                               \
+      _jj = jdx_a[idx_a[_ii]+_j];                                     \
+      /* Find out if there is a corresponding non-zero entry in B */  \
+      _k = _jj%_ncols_b;                                              \
+      _k = _jtop[_k];                                                 \
+      _kk = -1;                                                       \
+      while (_k > -1) {                                               \
+        if (jdx_b[idx_b[_ii]+_k] == _jj) {                            \
+          _kk = _k;                                                   \
+          break;                                                      \
+        }                                                             \
+        _k = _jlist[_k];                                              \
+      }                                                               \
+      /* Found matching j-indices. Do multiplication and store product\
+       * in list */                                                   \
+      if (_kk > -1) {                                                 \
+        _type _rval_a = ((_type*)data_a)[2*(idx_a[_ii]+_j)];          \
+        _type _ival_a = ((_type*)data_a)[2*(idx_a[_ii]+_j)+1];        \
+        _type _rval_b = ((_type*)data_b)[2*(idx_b[_ii]+_kk)];         \
+        _type _ival_b = ((_type*)data_b)[2*(idx_b[_ii]+_kk)+1];       \
+        ((_type*)data)[2*lcnt] = _rval_a*_rval_b-_ival_a*_ival_b;     \
+        ((_type*)data)[2*lcnt+1] = _rval_a*_ival_b+_ival_a*_rval_b;   \
+        idx[lcnt] = _i;                                               \
+        jdx[lcnt] = _jj;                                              \
+        ldx = (_i*jdim+_jj)%bufsize;                                  \
+        if (lcnt >= bufsize) {                                        \
+          printf("p[%d] LCNT out of range: %d bufsize: %d\n",me,      \
+              lcnt,bufsize);                                          \
+        }                                                             \
+        list[lcnt] = top[ldx];                                        \
+        top[ldx] = lcnt;                                              \
+        lcnt++;                                                       \
+      }                                                               \
+    }                                                                 \
+    free(_jtop);                                                      \
+    free(_jlist);                                                     \
+  }                                                                   \
+}
+
+/**
+ * Multiply sparse matrices A and B elementwise to get sparse matrix C
+ * @param s_a sparse array A
+ * @param s_b sparse array B
+ * @return handle of sparse array C
+ */
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak wnga_sprs_array_elementwise_multiply = pnga_sprs_array_elementwise_multiply
+#endif
+Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
+{
+  Integer *top;
+  Integer *list;
+  Integer *idx;
+  Integer *jdx;
+  Integer lcnt;
+  Integer icnt;
+  Integer hdl_a = s_a+GA_OFFSET;
+  Integer hdl_b = s_b+GA_OFFSET;
+  Integer hdl_c;
+  Integer bufsize;
+  Integer elemsize;
+  Integer idim, jdim;
+  Integer i, j, k, l, m, n, ldx;
+  void *data;
+  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_a].grp);
+  Integer me = pnga_pgroup_nodeid(SPA[hdl_a].grp);
+  Integer longidx;
+  Integer type;
+  Integer ihi, ilo;
+  Integer rowdim;
+  Integer *count;
+  Integer nblocks;
+  Integer s_c;
+  Integer ilen;
+  Integer max_nnz_a, max_nnz_b;
+  Integer *row_nnz;
+  int64_t max_nnz;
+  /* Do some initial verification to see if elementwise multiply is possible */
+  if (SPA[hdl_a].type != SPA[hdl_b].type) {
+    pnga_error("(ga_sprs_array_elementwise_multiply) types of sparse matrices"
+    " A and B must match",0);
+  }
+  type = SPA[hdl_a].type;
+  if (SPA[hdl_a].grp != SPA[hdl_b].grp) {
+    pnga_error("(ga_sprs_array_elementwise_multiply) matrices A and B must"
+    " be on the same group",0);
+  }
+  if (SPA[hdl_a].idim != SPA[hdl_b].idim || SPA[hdl_a].jdim != SPA[hdl_b].jdim) {
+    pnga_error("(ga_sprs_array_elementwise_multiply) dimensions of"
+      " A must match dimensions of B",0);
+  }
+  if (SPA[hdl_a].idx_size != SPA[hdl_b].idx_size) {
+    pnga_error("(ga_sprs_array_elementwise_multiply) size of integer"
+      " indices of A and B must match",0);
+  }
+  if (SPA[hdl_a].idx_size == sizeof(int64_t)) {
+    longidx = 1;
+  } else {
+    longidx = 0;
+  }
+  /* Allocate initial buffers to hold elements of product matrix. Product
+   * matrix must be at least as sparse as A and B. */
+//#if ENABLE_PREALLOC
+  {
+    Integer nrows = SPA[hdl_a].ihi-SPA[hdl_a].ilo + 1;
+    Integer nnz;
+    max_nnz_a = SPA[hdl_a].max_nnz;
+    max_nnz_b = SPA[hdl_b].max_nnz;
+    nnz = max_nnz_a > max_nnz_b ? max_nnz_a : max_nnz_b;
+    bufsize = nnz*(SPA[hdl_a].ihi-SPA[hdl_a].ilo+1);
+  }
+//#else
+//  bufsize = INIT_BUF_SIZE;
+//#endif
+  elemsize = SPA[hdl_a].size;
+  idim = SPA[hdl_a].idim;
+  jdim = SPA[hdl_a].jdim;
+  top = (Integer*)malloc(bufsize*sizeof(Integer));
+  list = (Integer*)malloc(bufsize*sizeof(Integer));
+  idx = (Integer*)malloc(bufsize*sizeof(Integer));
+  jdx = (Integer*)malloc(bufsize*sizeof(Integer));
+  data = malloc(bufsize*elemsize);
+  for (i=0; i<bufsize; i++) top[i] = -1;
+  for (i=0; i<bufsize; i++) list[i] = -1;
+  lcnt = 0;
+  /* loop over processors in row and then do elementwise
+   * multiply of block pairs */
+  for (l=0; l<nprocs; l++) {
+    Integer *idx_a, *jdx_a, *idx_b, *jdx_b;
+    void *data_a, *data_b, *iptr, *jptr;
+    Integer ilo = SPA[hdl_a].ilo;
+    Integer ihi = SPA[hdl_a].ihi;
+    pnga_sprs_array_access_col_block(s_a, l, &iptr, &jptr, &data_a);
+    idx_a = (Integer*)iptr;
+    jdx_a = (Integer*)jptr;
+    if (idx_a == NULL || jdx_a == NULL || data_a == NULL) continue;
+    pnga_sprs_array_access_col_block(s_b, l, &iptr, &jptr, &data_b);
+    idx_b = (Integer*)iptr;
+    jdx_b = (Integer*)jptr;
+    if (idx_b == NULL || jdx_b == NULL || data_b == NULL) continue;
+    if (type == C_INT) {
+      SPRS_REAL_ELEMENTWISE_MULTIPLY_M(int);
+#if 0
+      for (i=ilo; i<=ihi; i++) {
+        /* create hash map to store j-indices of matrix B row */
+        Integer *jtop;
+        Integer *jlist;
+        ii = i-ilo;
+        ncols_a = idx_a[ii+1]-idx_a[ii];
+        ncols_b = idx_b[ii+1]-idx_b[ii];
+        if (ncols_b == 0 || ncols_a == 0) continue;
+        jtop = (Integer*)malloc(ncols_b*sizeof(Integer));
+        jlist = (Integer*)malloc(ncols_b*sizeof(Integer));
+        for (j=0; j<ncols_b; j++) jtop[j] = -1;
+        for (j=0; j<ncols_b; j++) {
+          jj = jdx_b[idx_b[ii]+j];
+          k = jj%ncols_b;
+          jlist[j] = jtop[k];
+          jtop[k] = j;
+        }
+        /* scan through all non-zero elements of row in A and see if
+         * there is a corresponding j-index for B */
+        for (j=0; j<ncols_a; j++) {
+          Integer kk = -1;
+          jj = jdx_a[idx_a[ii]+j];
+          /* Find out if there is a corresponding non-zero entry in B */
+          k = jj%ncols_b;
+          k = jtop[k];
+          kk = -1;
+          while (k > -1) {
+          printf("p[%d] l: %d i: %d j: %d j_a: %d j_b: %d\n",me,l,i,j,jj,jdx_b[idx_b[ii]+k]);
+            if (jdx_b[idx_b[ii]+k] == jj) {
+              kk = k;
+              break;
+            }
+            k = jlist[k];
+          }
+          /* Found matching j-indices. Do multiplication and store product
+           * in list */
+          if (kk > -1) {
+            int val_a = ((int*)data_a)[idx_a[ii]+j];
+            int val_b = ((int*)data_b)[idx_b[ii]+kk];
+            /* add new value to list */
+//            if (lcnt == bufsize)
+//              update_map(&top, &list, &idx, &jdx, &data, idim,
+//                  jdim, elemsize, &bufsize, &lcnt);
+            ((int*)data)[lcnt] = val_a*val_b;
+            idx[lcnt] = i;
+            jdx[lcnt] = jj;
+            ldx = (i*jdim+jj)%bufsize;
+            printf("p[%d] store lcnt: %d idx: %d jdx: %d data:%d\n",me,
+                lcnt,idx[lcnt],jdx[lcnt],((int*)data)[lcnt]);
+            if (ldx >= bufsize) {
+              printf("p[%d] LDX out of range: %d bufsize: %d\n",me,ldx,bufsize);
+            }
+            if (lcnt >= bufsize) {
+              printf("p[%d] LCNT out of range: %d bufsize: %d\n",me,lcnt,bufsize);
+            }
+            list[lcnt] = top[ldx];
+            top[ldx] = lcnt;
+            lcnt++;
+          }
+        }
+        free(jtop);
+        free(jlist);
+      }
+#endif
+    } else if (type == C_LONG) {
+      SPRS_REAL_ELEMENTWISE_MULTIPLY_M(long);
+    } else if (type == C_LONGLONG) {
+      SPRS_REAL_ELEMENTWISE_MULTIPLY_M(long long);
+    } else if (type == C_FLOAT) {
+      SPRS_REAL_ELEMENTWISE_MULTIPLY_M(float);
+    } else if (type == C_DBL) {
+      SPRS_REAL_ELEMENTWISE_MULTIPLY_M(double);
+    } else if (type == C_SCPL) {
+      SPRS_COMPLEX_ELEMENTWISE_MULTIPLY_M(float);
+    } else if (type == C_DCPL) {
+      SPRS_COMPLEX_ELEMENTWISE_MULTIPLY_M(double);
+    }
+  }
+
+  /* At this point all blocks have been multiplied and the resulting
+   * values are stored in the link list defined by top, list, idx,
+   * jdx, data. No data needs to be moved, but all elements need to
+   * be resorted into blocks and then into rows. Start by binning
+   * data into column and row blocks. */
+  free(top);
+  for (i=0; i<bufsize; i++) list[i] = -1;
+  ilo = SPA[hdl_a].ilo;
+  ihi = SPA[hdl_a].ihi;
+  rowdim = ihi-ilo+1;
+  top = (Integer*)malloc(nprocs*sizeof(Integer));
+  count = (Integer*)malloc(nprocs*sizeof(Integer));
+  for (i=0; i<nprocs; i++) top[i] = -1;
+  for (i=0; i<nprocs; i++) count[i] = 0;
+  /* bin up all data elements into column blocks */
+  for (i=0; i<lcnt; i++) {
+    /* jdx is unit based so need to subtract 1 */
+    Integer np = ((jdx[i]-1)*nprocs/jdim);
+    if (np >= nprocs) np = nprocs-1;
+    list[i] = top[np];
+    top[np] = i;
+    count[np]++;
+  }
+  /* count up number of column blocks with data */
+  nblocks = 0;
+  j = 0;
+  for (i=0; i<nprocs; i++) {
+    if (count[i] > 0) nblocks++;
+    j += count[i];
+  }
+
+  /* create a new sparse array to hold product array */
+  s_c = pnga_sprs_array_create(idim,jdim,type,SPA[hdl_a].idx_size);
+  hdl_c = GA_OFFSET + s_c;
+  free(SPA[hdl_c].idx);
+  free(SPA[hdl_c].jdx);
+  free(SPA[hdl_c].val);
+
+  /* set up array of offsets */
+  SPA[hdl_c].blkidx = (Integer*)malloc(nblocks*sizeof(Integer));
+  SPA[hdl_c].blksize = (Integer*)malloc(nblocks*sizeof(Integer));
+  SPA[hdl_c].offset = (Integer*)malloc(nblocks*sizeof(Integer));
+  nblocks = 0;
+  for (i=0; i<nprocs; i++) {
+    if (count[i] > 0) {
+      SPA[hdl_c].blkidx[nblocks] = i;
+      SPA[hdl_c].blksize[nblocks] = count[i];
+      nblocks++;
+    }
+  }
+  SPA[hdl_c].offset[0] = 0;
+  for (i=1; i<nblocks; i++) {
+    SPA[hdl_c].offset[i] = SPA[hdl_c].offset[i-1]+SPA[hdl_c].blksize[i-1];
+  }
+
+  SPA[hdl_c].nblocks = nblocks;
+  SPA[hdl_c].ilo = ilo;
+  SPA[hdl_c].ihi = ihi;
+  SPA[hdl_c].type = type;
+  SPA[hdl_c].nprocs = SPA[hdl_a].nprocs;
+  SPA[hdl_c].idx = NULL;
+  SPA[hdl_c].jdx = NULL;
+  SPA[hdl_c].val = NULL;
+  SPA[hdl_c].nval = lcnt;
+  SPA[hdl_c].maxval = bufsize;
+  SPA[hdl_c].size = SPA[hdl_a].size;
+  /* sort data into column blocks */
+  SPA[hdl_c].idx = (Integer*)malloc(lcnt*sizeof(Integer));
+  SPA[hdl_c].jdx = (Integer*)malloc(lcnt*sizeof(Integer));
+  SPA[hdl_c].val = (Integer*)malloc(lcnt*SPA[hdl_c].size);
+  icnt = 0;
+  for (n=0; n<nprocs; n++) {
+    Integer elemsize = SPA[hdl_c].size;
+    i = top[n];
+    while (i >= 0) {
+      SPA[hdl_c].idx[icnt] = idx[i];
+      SPA[hdl_c].jdx[icnt] = jdx[i];
+      memcpy(&((char*)SPA[hdl_c].val)[icnt*elemsize],
+          &((char*)data)[i*elemsize],elemsize);
+      i = list[i];
+      icnt++;
+    }
+  }
+  free(idx);
+  free(jdx);
+  free(data);
+
+  /* Set up global arrays to hold distributed indices and non-zero values */
+  {
+    int64_t isize = (rowdim+1)*nblocks;
+    int64_t totalsize = 0;
+    Integer ndim = 1;
+    Integer *offset = (Integer*)malloc(nprocs*sizeof(Integer));
+    Integer *tmp = (Integer*)malloc(nprocs*sizeof(Integer));
+    Integer *map = (Integer*)malloc(nprocs*sizeof(Integer));
+    /* set up array to hold row indices. Evaluate offsets for rows */
+    for (i=0; i<nprocs; i++) {
+      offset[i] = 0;
+      tmp[i] = 0;
+    }
+    tmp[me] = isize;
+    if (sizeof(Integer) == 8) {
+      pnga_pgroup_gop(SPA[hdl_a].grp,C_LONG,tmp,nprocs,"+");
+    } else {
+      pnga_pgroup_gop(SPA[hdl_a].grp,C_INT,tmp,nprocs,"+");
+    }
+    offset[0] = 0;
+    for (i=0; i<nprocs; i++) {
+      totalsize += tmp[i];
+      if (i>0) offset[i] = offset[i-1]+tmp[i-1];
+      map[i] = offset[i]+1; /* 1-based indexing for map array */
+    }
+
+    SPA[hdl_c].g_i = pnga_create_handle();
+    if (longidx) {
+      pnga_set_data(SPA[hdl_c].g_i,ndim,&totalsize,C_LONG);
+    } else {
+      pnga_set_data(SPA[hdl_c].g_i,ndim,&totalsize,C_INT);
+    }
+    pnga_set_irreg_distr(SPA[hdl_c].g_i,map,&nprocs);
+    pnga_allocate(SPA[hdl_c].g_i);
+    /* set up arrays to hold column indices and data. Evaluate offsets
+     * for row blocks*/
+    for (i=0; i<nprocs; i++) {
+      offset[i] = 0;
+      tmp[i] = 0;
+    }
+    tmp[me] = lcnt;
+    if (sizeof(Integer) == 8) {
+      pnga_pgroup_gop(SPA[hdl_a].grp,C_LONG,tmp,nprocs,"+");
+    } else {
+      pnga_pgroup_gop(SPA[hdl_a].grp,C_INT,tmp,nprocs,"+");
+    }
+    offset[0] = 0;
+    totalsize = 0;
+    for (i=0; i<nprocs; i++) {
+      totalsize += tmp[i];
+      if (i>0) offset[i] = offset[i-1]+tmp[i-1];
+      map[i] = offset[i]+1; /* 1-based indexing for map array */
+    }
+    SPA[hdl_c].g_j = pnga_create_handle();
+    SPA[hdl_c].g_data = pnga_create_handle();
+    if (longidx) {
+      pnga_set_data(SPA[hdl_c].g_j,ndim,&totalsize,C_LONG);
+    } else {
+      pnga_set_data(SPA[hdl_c].g_j,ndim,&totalsize,C_INT);
+    }
+    pnga_set_data(SPA[hdl_c].g_data,ndim,&totalsize,SPA[hdl_c].type);
+    pnga_set_irreg_distr(SPA[hdl_c].g_j,map,&nprocs);
+    pnga_set_irreg_distr(SPA[hdl_c].g_data,map,&nprocs);
+    pnga_allocate(SPA[hdl_c].g_j);
+    pnga_allocate(SPA[hdl_c].g_data);
+    free(map);
+    free(tmp);
+    free(offset);
+  }
+  /* organize row block into column blocks in CSR format */
+  {
+    int *ti, *tj;
+    int64_t *lti, *ltj;
+    void *tdata;
+    Integer tlo, thi, tld;
+    char *cdata, *ctdata;
+    /* Get pointers to global arrays */
+    pnga_distribution(SPA[hdl_c].g_i,me,&tlo,&thi);
+    if (longidx) {
+      pnga_access_ptr(SPA[hdl_c].g_i,&tlo,&thi,&lti,&tld);
+    } else {
+      pnga_access_ptr(SPA[hdl_c].g_i,&tlo,&thi,&ti,&tld);
+    }
+    pnga_distribution(SPA[hdl_c].g_j,me,&tlo,&thi);
+    if (longidx) {
+      pnga_access_ptr(SPA[hdl_c].g_j,&tlo,&thi,&ltj,&tld);
+    } else {
+      pnga_access_ptr(SPA[hdl_c].g_j,&tlo,&thi,&tj,&tld);
+    }
+    pnga_distribution(SPA[hdl_c].g_data,me,&tlo,&thi);
+    pnga_access_ptr(SPA[hdl_c].g_data,&tlo,&thi,&tdata,&tld);
+    idx = SPA[hdl_c].idx;
+    jdx = SPA[hdl_c].jdx;
+    cdata = (char*)SPA[hdl_c].val;
+    ctdata = (char*)tdata;
+    ilen = ihi - ilo + 1;
+    row_nnz = (Integer*)malloc(ilen*sizeof(Integer));
+    for (n=0; n<ilen; n++) row_nnz[n] = 0;
+    /* loop over column blocks */
+    for (n=0; n<nblocks; n++) {
+      Integer *rowtop;
+      Integer *rowlist;
+      Integer irow;
+      Integer offset_i;
+      Integer offset_j;
+      j = SPA[hdl_c].blkidx[n];
+      /* sort blocks into rows */
+      rowtop = (Integer*)malloc(ilen*sizeof(Integer));
+      rowlist = (Integer*)malloc(count[j]*sizeof(Integer));
+      for (i=0; i<ilen; i++) rowtop[i] = -1;
+      for (i=0; i<count[j]; i++) rowlist[i] = -1;
+      offset_i = n*(ilen+1);
+      offset_j = SPA[hdl_c].offset[n];
+      /* sort block into rows */
+      icnt = 0;
+      while (icnt < SPA[hdl_c].blksize[n]) {
+        /* idx and ilo are zero based. Use offset_j since
+         * data in idx is partitioned the same way as for jdx and data */
+        Integer id = idx[icnt+offset_j]-ilo;
+        if (id >= ilen || id < 0) {
+          printf("p[%d] ID: %d ILEN: %d\n",me,id,ilen);
+        }
+        if (icnt >= count[j]) {
+          printf("p[%d] ICNT: %d COUNT: %d\n",me,icnt,count[j]);
+        }
+        rowlist[icnt] = rowtop[id];
+        rowtop[id] = icnt;
+        icnt++;
+      }
+
+      /* now organize data in g_i, g_j, g_data */
+      icnt = 0;
+      if (longidx) {
+        for (irow=0; irow<ilen; irow++) {
+          Integer jd = rowtop[irow];
+          lti[offset_i+irow] = icnt;
+          while (jd >= 0) {
+            ltj[offset_j+icnt] = (int64_t)jdx[offset_j+jd];
+            memcpy(&ctdata[elemsize*(offset_j+icnt)],
+                &cdata[(offset_j+jd)*elemsize],elemsize);
+            row_nnz[irow]++;
+            icnt++;
+            jd = rowlist[jd];
+          }
+        }
+        lti[offset_i+ilen] = icnt;
+      } else {
+        for (irow=0; irow<ilen; irow++) {
+          Integer jd = rowtop[irow];
+          ti[offset_i+irow] = icnt;
+          while (jd >= 0) {
+            tj[offset_j+icnt] = (int)jdx[offset_j+jd];
+            memcpy(&ctdata[elemsize*(offset_j+icnt)],
+                &cdata[(offset_j+jd)*elemsize],elemsize);
+            icnt++;
+            row_nnz[irow]++;
+            jd = rowlist[jd];
+          }
+        }
+        ti[offset_i+ilen] = icnt;
+      }
+      /* clean up arrays */
+      free(rowtop);
+      free(rowlist);
+    }
+    /* Find maximum number of non-zeros per row on this processors */
+    max_nnz = 0;
+    for (i=0; i<ilen; i++) {
+      if (max_nnz < (int64_t)row_nnz[i]) max_nnz = (int64_t)row_nnz[i];
+    }
+    free(row_nnz);
+    pnga_pgroup_gop(SPA[hdl_c].grp,C_LONG,&max_nnz,1,"max");
+    SPA[hdl_c].max_nnz = (Integer)max_nnz;
+
+    pnga_distribution(SPA[hdl_c].g_i,me,&tlo,&thi);
+    pnga_release(SPA[hdl_c].g_i,&tlo,&thi);
+    pnga_distribution(SPA[hdl_c].g_data,me,&tlo,&thi);
+    pnga_release(SPA[hdl_c].g_data,&tlo,&thi);
+    pnga_release(SPA[hdl_c].g_j,&tlo,&thi);
+  }
+  free(top);
+  free(list);
+  free(SPA[hdl_c].idx);
+  free(SPA[hdl_c].jdx);
+  free(SPA[hdl_c].val);
+  SPA[hdl_c].idx = NULL;
+  SPA[hdl_c].jdx = NULL;
+  SPA[hdl_c].val= NULL;
+  free(count);
+
+  /* Create global array to store information on sparse blocks */
+  {
+    Integer dims[3], chunk[3];
+    Integer three = 3;
+    Integer g_blk;
+    int64_t *row_info;
+    Integer jlo, jhi;
+    dims[0] = 7;
+    dims[1] = nprocs;
+    dims[2] = nprocs;
+    chunk[0] = 7;
+    chunk[1] = -1;
+    chunk[2] = -1;
+    /* g_blk contains information about how data for each sparse
+     * block is laid out in g_j and g_data. The last two dimensions
+     * describe location of sparse block in nproc X nproc array
+     * of sparse blocks corresponding to original sparse matrix.
+     *
+     * First dimension contains the following information on each
+     * block
+     *    ilo: lowest row index of block
+     *    ihi: highest row index of block
+     *    jlo: lowest column index of block
+     *    jhi: highest column index of block
+     *    offset: offset in g_j and g_data for column indices and data
+     *            values for block
+     *    blkend: last index  g_j and g_data for block
+     */
+    g_blk = pnga_create_handle();
+    pnga_set_pgroup(g_blk,SPA[hdl_c].grp);
+    pnga_set_data(g_blk,three,dims,C_LONG);
+    pnga_set_chunk(g_blk,chunk);
+    if (!pnga_allocate(g_blk)) {
+      pnga_error("(pnga_sprs_matmat_multiply) Failure allocating g_blk",0);
+    }
+    SPA[hdl_c].g_blk = g_blk;
+    row_info = (int64_t*)malloc(7*nprocs*sizeof(int64_t));
+    /* set up g_blk */
+    for (i=0; i<nprocs; i++) {
+      Integer jlo, jhi;
+      Integer jbot, jtop;
+      int iblk;
+      /* find offset for row block on this processor
+       * in g_j (should be the same for g_data */
+      pnga_distribution(SPA[hdl_c].g_j,me,&jbot,&jtop);
+
+      /* calculate column limits for processor i */
+      jlo = (SPA[hdl_c].jdim*i)/nprocs;
+      while ((jlo*nprocs)/jdim < i) {
+        jlo++;
+      }
+      while ((jlo*nprocs)/jdim > i) {
+        jlo--;
+      }
+      if (i < nprocs-1) {
+        jhi = (SPA[hdl_c].jdim*(i+1))/nprocs;
+        while ((jhi*nprocs)/jdim < i+1) {
+          jhi++;
+        }
+        while ((jhi*nprocs)/jdim > i+1) {
+          jhi--;
+        }
+        jhi--;
+      } else {
+        jhi = SPA[hdl_c].jdim-1;
+      }
+      /* set indices to fortran indexing */
+      jlo++;
+      jhi++;
+      /* find index for block in blksize and offset arrays */
+      iblk = -1;
+      for (j=0; j<SPA[hdl_c].nblocks; j++) {
+        if (SPA[hdl_c].blkidx[j] == i) {
+          iblk = j;
+          break;
+        }
+      }
+      if (iblk != -1) {
+        /* block has data */
+        row_info[i*7  ] = SPA[hdl_c].ilo+1;
+        row_info[i*7+1] = SPA[hdl_c].ihi+1;
+        row_info[i*7+2] = jlo;
+        row_info[i*7+3] = jhi;
+        row_info[i*7+4] = jbot+SPA[hdl_c].offset[iblk];
+        row_info[i*7+5] = row_info[i*7+4]+SPA[hdl_c].blksize[iblk]-1;
+      } else {
+        /* block contains no data */
+        row_info[i*7  ] = 0;
+        row_info[i*7+1] = 0;
+        row_info[i*7+2] = 0;
+        row_info[i*7+3] = 0;
+        if (i == 0) {
+          row_info[4] = 1;
+          row_info[5] = 0;
+        } else {
+          row_info[i*7+4] = row_info[(i-1)*7+4]+1;
+          row_info[i*7+5] = row_info[(i-1)*7+4]-1;
+        }
+      }
+      row_info[i*7+6] = iblk;
+    }
+    /* copy data in row info to g_blk */
+    {
+      Integer tlo[3], thi[3], tld[2];
+      tlo[0] = 1;
+      tlo[1] = me+1;
+      tlo[2] = 1;
+      thi[0] = 7;
+      thi[1] = me+1;
+      thi[2] = nprocs;
+      tld[0] = 7;
+      tld[1] = 1;
+      pnga_put(g_blk,tlo,thi,row_info,tld);
+      pnga_pgroup_sync(SPA[hdl_c].grp);
+    }
+    free(row_info);
+  }
+  SPA[hdl_c].ready = 1;
+  return s_c;
+}

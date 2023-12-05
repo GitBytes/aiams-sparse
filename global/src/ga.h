@@ -353,6 +353,7 @@ extern int           NGA_Sprs_array_destroy(int s_a);
 extern void          NGA_Sprs_array_diag_right_multiply(int s_a, int g_d);
 extern void          NGA_Sprs_array_diag_left_multiply(int s_a, int g_d);
 extern int           NGA_Sprs_array_duplicate(int s_a);
+extern int           NGA_Sprs_array_elementwise_multiply(int s_a, int s_b);
 extern void          NGA_Sprs_array_export(int s_a, const char* file);
 extern void          NGA_Sprs_array_get_diag(int s_a, int *g_d);
 extern int           NGA_Sprs_array_get_block(int s_a, int irow, int icol,

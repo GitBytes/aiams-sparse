@@ -3802,6 +3802,14 @@ int NGA_Sprs_array_dnssprs_multiply(int g_a, int s_b)
   return (int)wnga_sprs_array_dnssprs_multiply(ga, sb, 1);
 }
 
+int NGA_Sprs_array_elementwise_multiply(int s_a, int s_b)
+{
+  int s_c;
+  Integer sa = (Integer)s_a;
+  Integer sb = (Integer)s_b;
+  return (int)wnga_sprs_array_elementwise_multiply(sa, sb);
+}
+
 int NGA_Sprs_array_activate_ReLU(int s_a, void *bias, int **categories,
     int *features)
 {

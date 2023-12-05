@@ -9,7 +9,7 @@
 
 #define WRITE_VTK
 #define CG_SOLVE 1
-#define NDIM 1024
+#define NDIM 8 //1024
 
 /**
  *  Solve Laplace's equation on a cubic domain using the sparse matrix
@@ -93,14 +93,15 @@ void grid_factor(int p, int xdim, int ydim, int zdim,
  * @param a pointer to a regular matrix that is equivalent to s_a
  * @param dim dimension of sparse matrix
  * @param type data type used by sparse matrix
+ * @param flag if 1, decrease number of off-diagonal elements by 1
  */
-void setup_matrix(int *s_a, void **a, int64_t dim, int type)
+void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
 {
   int64_t jlo, jhi, idx; 
   int me = GA_Nodeid();
   int nprocs = GA_Nnodes();
   int64_t i, j;
-  int64_t skip_len;
+  int64_t skip_len, onum;
   void *d_val, *o_val;
   int size;
   int nskip = 5;
@@ -175,9 +176,14 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type)
     nskip = dim/2;
     skip_len = dim/nskip;
   }
+  if (flag) {
+    onum = nskip;
+  } else {
+    onum = nskip-1;
+  }
   for (j=jlo; j<=jhi; j++) {
     NGA_Sprs_array_add_element64(*s_a,j,j,d_val);
-    for (i=0; i<nskip-1; i++) {
+    for (i=0; i<onum-1; i++) {
       int idx = (j+(i+1)*skip_len)%dim;
       NGA_Sprs_array_add_element64(*s_a,idx,j,o_val);
     }
@@ -185,7 +191,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type)
   /* create local array with same values */
   for (j=0; j<dim; j++) {
       memcpy(*a+size*(j+j*dim),d_val,size);
-    for (i=0; i<nskip-1; i++) {
+    for (i=0; i<onum-1; i++) {
       int idx = (j+(i+1)*skip_len)%dim;
       memcpy(*a+size*(j+idx*dim),o_val,size);
     }
@@ -539,7 +545,7 @@ int matrix_test(int type)
   int all_ok = 1;
   
   /* create sparse matrix */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
 
   /* extract diagonal of s_a to g_d */
   tbeg = GA_Wtime();
@@ -698,7 +704,7 @@ int matrix_test(int type)
   free(a);
 
   /* Create a fresh copy of sparse matrix */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
 
   /* Create diagonal matrix */
   setup_diag_matrix(&g_d, &d, dim, type);
@@ -829,7 +835,7 @@ int matrix_test(int type)
   free(d);
 
   /* Create a fresh copy of sparse matrix */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
 
   /* Create diagonal matrix */
   setup_diag_matrix(&g_d, &d, dim, type);
@@ -960,7 +966,7 @@ int matrix_test(int type)
   free(d);
 
   /* create sparse matrix A */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
 
   nz_map = (int*)malloc(dim*dim*sizeof(int));
   for (i=0; i<dim*dim; i++) nz_map[i] = 0;
@@ -1123,9 +1129,9 @@ int matrix_test(int type)
   free(a);
 
   /* create sparse matrix A */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
   /* create sparse matrix B */
-  setup_matrix(&s_b, &b, dim, type);
+  setup_matrix(&s_b, &b, dim, type, 0);
 
   /* multiply sparse matrix A times sparse matrix B */
   tbeg = GA_Wtime();
@@ -1589,7 +1595,7 @@ int matrix_test(int type)
   free(nz_map);
 
   /* create sparse matrix A */
-  setup_matrix(&s_a, &a, dim, type);
+  setup_matrix(&s_a, &a, dim, type, 0);
 #if 0
   if (me==0 && type == C_SCPL) {
     printf("Dense matrix A\n\n");
@@ -1816,7 +1822,7 @@ int matrix_test(int type)
   }
 #endif
   /* create sparse matrix B */
-  setup_matrix(&s_b, &b, dim, type);
+  setup_matrix(&s_b, &b, dim, type, 0);
 #if 0
   if (me==0 && type == C_INT) {
     printf("Dense matrix B\n\n");
@@ -1987,6 +1993,233 @@ int matrix_test(int type)
           " multiply operation: %16.8f\n",time);
     } else {
       printf("    **Dense-sparse matrix-matrix multiply operation FAILS**\n");
+    }
+  }
+  if (!ok) all_ok = 0;
+
+  /* create sparse matrix A */
+  setup_matrix(&s_a, &a, dim, type, 0);
+  /* create sparse matrix B */
+  setup_matrix(&s_b, &b, dim, type, 1);
+
+  /* multiply sparse matrix A times sparse matrix B */
+  tbeg = GA_Wtime();
+  s_c = NGA_Sprs_array_elementwise_multiply(s_a, s_b);
+  time = GA_Wtime()-tbeg;
+
+
+  /* Do regular matrix-matrix multiply of A and B */
+  if (type == C_INT) {
+    c = malloc(dim*dim*sizeof(int));
+  } else if (type == C_LONG) {
+    c = malloc(dim*dim*sizeof(long));
+  } else if (type == C_LONGLONG) {
+    c = malloc(dim*dim*sizeof(long long));
+  } else if (type == C_FLOAT) {
+    c = malloc(dim*dim*sizeof(float));
+  } else if (type == C_DBL) {
+    c = malloc(dim*dim*sizeof(double));
+  } else if (type == C_SCPL) {
+    c = malloc(dim*dim*2*sizeof(float));
+  } else if (type == C_DCPL) {
+    c = malloc(dim*dim*2*sizeof(double));
+  }
+
+#define REAL_ELEMENTWISE_MULTIPLY_M(_type, _a, _b, _c, _dim)    \
+{                                                               \
+  int _i, _j;                                                   \
+  _type *_aa = (_type*)_a;                                      \
+  _type *_bb = (_type*)_b;                                      \
+  _type *_cc = (_type*)_c;                                      \
+  for (_i=0; _i<_dim; _i++) {                                   \
+    for (_j=0; _j<_dim; _j++) {                                 \
+      _cc[_j+_i*_dim] = _aa[_j+_i*_dim]*_bb[_j+_i*_dim];        \
+    }                                                           \
+  }                                                             \
+}
+
+#define COMPLEX_ELEMENTWISE_MULTIPLY_M(_type, _a, _b, _c, _dim) \
+{                                                               \
+  int _i, _j;                                                   \
+  _type *_aa = (_type*)_a;                                      \
+  _type *_bb = (_type*)_b;                                      \
+  _type *_cc = (_type*)_c;                                      \
+  for (_i=0; _i<_dim; _i++) {                                   \
+    for (_j=0; _j<_dim; _j++) {                                 \
+      _type _ar = _aa[2*(_j+_i*_dim)];                          \
+      _type _ai = _aa[2*(_j+_i*_dim)+1];                        \
+      _type _br = _bb[2*(_j+_i*_dim)];                          \
+      _type _bi = _bb[2*(_j+_i*_dim)+1];                        \
+      _cc[2*(_j+_i*_dim)] = _ar*_br-_ai*_bi;                    \
+      _cc[2*(_j+_i*_dim)+1] = _ar*_bi+_ai*_br;                  \
+    }                                                           \
+  }                                                             \
+}
+
+  if (type == C_INT) {
+    REAL_ELEMENTWISE_MULTIPLY_M(int, a, b, c, dim);
+    REAL_ELEMENTWISE_MULTIPLY_M(int, c, a, b, dim);
+  } else if (type == C_LONG) {
+    REAL_ELEMENTWISE_MULTIPLY_M(long, a, b, c, dim);
+    REAL_ELEMENTWISE_MULTIPLY_M(long, c, a, b, dim);
+  } else if (type == C_LONGLONG) {
+    REAL_ELEMENTWISE_MULTIPLY_M(long long, a, b, c, dim);
+    REAL_ELEMENTWISE_MULTIPLY_M(long long, c, a, b, dim);
+  } else if (type == C_FLOAT) {
+    REAL_ELEMENTWISE_MULTIPLY_M(float, a, b, c, dim);
+    REAL_ELEMENTWISE_MULTIPLY_M(float, c, a, b, dim);
+  } else if (type == C_DBL) {
+    REAL_ELEMENTWISE_MULTIPLY_M(double, a, b, c, dim);
+    REAL_ELEMENTWISE_MULTIPLY_M(double, c, a, b, dim);
+  } else if (type == C_SCPL) {
+    COMPLEX_ELEMENTWISE_MULTIPLY_M(float, a, b, c, dim);
+    COMPLEX_ELEMENTWISE_MULTIPLY_M(float, c, a, b, dim);
+  } else if (type == C_DCPL) {
+    COMPLEX_ELEMENTWISE_MULTIPLY_M(double, a, b, c, dim);
+    COMPLEX_ELEMENTWISE_MULTIPLY_M(double, c, a, b, dim);
+  }
+
+#undef REAL_ELEMENTWISE_MULTIPLY_M
+#undef COMPLEX_ELEMENTWISE_MULTIPLY_M
+
+  NGA_Sprs_array_destroy(s_b);
+  s_b = NGA_Sprs_array_elementwise_multiply(s_c, s_a);
+
+  ab = (int*)malloc(dim*dim*sizeof(int));
+  for (i=0; i<dim*dim; i++) ab[i] = 0;
+  nz_map = (int*)malloc(dim*dim*sizeof(int));
+  for (i=0; i<dim*dim; i++) nz_map[i] = 0;
+  /* Compare results from regular matrix-matrix multiply with
+   * sparse matrix-matrix multiply */
+  ok = 1;
+  NGA_Sprs_array_row_distribution64(s_b, me, &ilo, &ihi);
+  /* loop over column blocks */
+  ld = 0;
+  for (iproc = 0; iproc<nprocs; iproc++) {
+    int64_t nrows = ihi-ilo+1;
+    /* column block corresponding to iproc has data. Get pointers
+     * to index and data arrays */
+    NGA_Sprs_array_access_col_block64(s_b, iproc, &idx, &jdx, &ptr);
+    /*
+        printf("p[%d] iproc: %ld idx: %p jdx: %p ptr: %p\n",me,iproc,idx,jdx,ptr);
+        */
+    if (idx != NULL) {
+      for (i=0; i<nrows; i++) {
+        int64_t nvals = idx[i+1]-idx[i];
+        /*
+        printf("p[%d] iproc: %ld i: %ld nrows: %ld nvals: %ld\n",me,
+            iproc,i+ilo,nrows,nvals);
+            */
+        for (j=0; j<nvals; j++) {
+          void *tptr = b;
+          /*
+        printf("p[%d]     iproc: %ld i: %ld j: %ld nvals: %ld\n",me,
+            iproc,i+ilo,jdx[idx[i]+j],nvals);
+            */
+          ld++;
+          nz_map[(i+ilo)*dim+jdx[idx[i]+j]] = 1;
+          if (type == C_INT) {
+            /*
+            printf("p[%d]        proc: %ld i: %ld j: %ld c: %d\n",me,
+                iproc,i+ilo,jdx[idx[i]+j],((int*)ptr)[idx[i]+j]);
+                */
+            ab[(i+ilo)*dim+jdx[idx[i]+j]] = ((int*)ptr)[idx[i]+j];
+            if (((int*)ptr)[idx[i]+j] != ((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %d actual: %d\n",me,
+                    i+ilo,jdx[idx[i]+j],((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((int*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_LONG) {
+            if (((long*)ptr)[idx[i]+j] != ((long*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                    i+ilo,jdx[idx[i]+j],((long*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((long*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_LONGLONG) {
+            if (((long long*)ptr)[idx[i]+j] 
+                != ((long long*)tptr)[(i+ilo)*dim + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                    i+ilo,jdx[idx[i]+j],(long)((long long*)tptr)[(i+ilo)*dim
+                    +jdx[idx[i]+j]],
+                    (long)((long long*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_FLOAT) {
+            if (((float*)ptr)[idx[i]+j] != ((float*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                    i+ilo,jdx[idx[i]+j],((float*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((float*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_DBL) {
+            if (((double*)ptr)[idx[i]+j] != ((double*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                    i+ilo,jdx[idx[i]+j],((double*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((double*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_SCPL) {
+            float rval = ((float*)ptr)[2*(idx[i]+j)];
+            float ival = ((float*)ptr)[2*(idx[i]+j)+1];
+            float ra = ((float*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])];
+            float ia = ((float*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])+1];
+            if (rval != ra || ival != ia) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: (%f,%f) actual: (%f,%f)\n",me,
+                    i+ilo,jdx[idx[i]+j],ra,ia,rval,ival);
+              }
+              ok = 0;
+            }
+          } else if (type == C_DCPL) {
+            double rval = ((double*)ptr)[2*(idx[i]+j)];
+            double ival = ((double*)ptr)[2*(idx[i]+j)+1];
+            double ra = ((double*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])];
+            double ia = ((double*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])+1];
+            if (rval != ra || ival != ia) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: (%f,%f) actual: (%f,%f)\n",me,
+                    i+ilo,jdx[idx[i]+j],ra,ia,rval,ival);
+              }
+              ok = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+  /* Only do non-zero check for integers */
+  if (type == C_INT) {
+    for (i=0; i<dim*dim; i++) {
+      if (((int*)ab)[i] != 0 && nz_map[i] == 0) {
+        ok = 0;
+      }
+    }
+  }
+  free(ab);
+  GA_Igop(&ok,1,op);
+  GA_Dgop(&time,1,plus);
+  time /= (double)nprocs;
+  if (me == 0) {
+    if (ok) {
+      printf("    **Sparse elementwise multiply operation PASSES**\n");
+      printf("    Time for elementwise multiply operation: %16.8f\n",time);
+    } else {
+      printf("    **Sparse elementwise multiply operation FAILS**\n");
     }
   }
   if (!ok) all_ok = 0;

@@ -9,7 +9,7 @@
 
 #define WRITE_VTK
 #define CG_SOLVE 1
-#define NDIM 8 //1024
+#define NDIM 1024
 
 /**
  *  Solve Laplace's equation on a cubic domain using the sparse matrix

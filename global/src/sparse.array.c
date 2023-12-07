@@ -4043,8 +4043,8 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
   Integer elemsize;
   Integer idim, jdim;
   Integer i, j, k, l, m, n, nn;
-  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_a].grp);
-  Integer me = pnga_pgroup_nodeid(SPA[hdl_a].grp);
+  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_b].grp);
+  Integer me = pnga_pgroup_nodeid(SPA[hdl_b].grp);
   Integer longidx;
   Integer type;
   Integer ihi, ilo, jhi, jlo;
@@ -4064,7 +4064,7 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
     pnga_error("(ga_sprs_array_dnssprs_multiply) types of sparse matrices"
     " A and B must match",0);
   }
-  type = SPA[hdl_a].type;
+  type = SPA[hdl_b].type;
   if (GA[hdl_a].p_handle != SPA[hdl_b].grp) {
     pnga_error("(ga_sprs_array_dnssprs_multiply) matrices A and B must"
     " be on the same group",0);
@@ -4132,9 +4132,9 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
   for (i=0; i<nprocs; i++) size[i] = 0;
   size[me] = ihi-ilo+1;
   if (sizeof(Integer) == 8) {
-    pnga_pgroup_gop(SPA[hdl_a].grp,C_LONG,size,nprocs,"+");
+    pnga_pgroup_gop(SPA[hdl_b].grp,C_LONG,size,nprocs,"+");
   } else {
-    pnga_pgroup_gop(SPA[hdl_a].grp,C_INT,size,nprocs,"+");
+    pnga_pgroup_gop(SPA[hdl_b].grp,C_INT,size,nprocs,"+");
   }
   if (trans) {
     map[0] = 1;
@@ -4154,7 +4154,7 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
     blocks[1] = 1;
   }
   pnga_set_irreg_distr(g_c,map,blocks);
-  pnga_set_pgroup(g_c,SPA[hdl_a].grp);
+  pnga_set_pgroup(g_c,SPA[hdl_b].grp);
   if (!pnga_allocate(g_c)) {
     pnga_error("(ga_sprs_array_sprsdns_multiply) could not allocate"
       " product array C",0);
@@ -4230,7 +4230,7 @@ Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b, Integer trans
       ld_a[0] = (thi_a[0]-tlo_a[0]+1);
       ld_a[1] = (thi_a[1]-tlo_a[1]+1);
       pnga_get(g_a,tlo_a,thi_a,buf_a,ld_a);
-      if (SPA[hdl_a].idx_size == 4) {
+      if (SPA[hdl_b].idx_size == 4) {
         int *idx_b = (int*)iptr_b;
         int *jdx_b = (int*)jptr_b;
         data_b = val_b;

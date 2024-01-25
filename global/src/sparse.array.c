@@ -495,34 +495,33 @@ logical pnga_sprs_array_assemble(Integer s_a)
   nvals = hi - lo + 1;
   list = (Integer*)malloc(nvals*sizeof(Integer));
   /* get pointer to list of j indices */
-  if (longidx) {
-    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jldx,&ld);
-  } else {
-    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsdx,&ld);
-  }
   for (i=0; i<nproc; i++) {
     count[i] = 0;
     top[i] = -1;
     offset[i] = -1;
   }
-  if (longidx) {
-    for (i=0; i<nvals; i++) {
-      iproc = (((Integer)jldx[i])*nproc)/jdim;
-      if (iproc >= nproc) iproc = nproc-1;
-      count[iproc]++;
-      list[i] = top[iproc];
-      top[iproc] = i;
+  if (lo <= hi) {
+    if (longidx) {
+      pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jldx,&ld);
+      for (i=0; i<nvals; i++) {
+        iproc = (((Integer)jldx[i])*nproc)/jdim;
+        if (iproc >= nproc) iproc = nproc-1;
+        count[iproc]++;
+        list[i] = top[iproc];
+        top[iproc] = i;
+      }
+    } else {
+      pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsdx,&ld);
+      for (i=0; i<nvals; i++) {
+        iproc = (((Integer)jsdx[i])*nproc)/jdim;
+        if (iproc >= nproc) iproc = nproc-1;
+        count[iproc]++;
+        list[i] = top[iproc];
+        top[iproc] = i;
+      }
     }
-  } else {
-    for (i=0; i<nvals; i++) {
-      iproc = (((Integer)jsdx[i])*nproc)/jdim;
-      if (iproc >= nproc) iproc = nproc-1;
-      count[iproc]++;
-      list[i] = top[iproc];
-      top[iproc] = i;
-    }
+    pnga_release(SPA[hdl].g_j,&lo,&hi);
   }
-  pnga_release(SPA[hdl].g_j,&lo,&hi);
   /* find out how many column blocks have data */
   ncnt = 0;
   for (i=0; i<nproc; i++)
@@ -536,13 +535,20 @@ logical pnga_sprs_array_assemble(Integer s_a)
   SPA[hdl].val = malloc(nvals*SPA[hdl].size);
   SPA[hdl].idx = malloc(nvals*sizeof(Integer));
   SPA[hdl].jdx = malloc(nvals*sizeof(Integer));
-  pnga_access_ptr(SPA[hdl].g_data,&lo,&hi,&vals,&ld);
-  if (longidx) {
-    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&ildx,&ld);
-    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jldx,&ld);
+  if (lo <= hi) {
+    pnga_access_ptr(SPA[hdl].g_data,&lo,&hi,&vals,&ld);
+    if (longidx) {
+      pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&ildx,&ld);
+      pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jldx,&ld);
+    } else {
+      pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&isdx,&ld);
+      pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsdx,&ld);
+    }
   } else {
-    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&isdx,&ld);
-    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsdx,&ld);
+    ildx = NULL;
+    jldx = NULL;
+    isdx = NULL;
+    jsdx = NULL;
   }
   ncnt = 0;
   icnt = 0;
@@ -585,6 +591,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
   }
   free(count);
   free(top);
+  if (lo <= hi) {
+    pnga_release(SPA[hdl].g_i,&lo,&hi);
+  }
   /* Values have all been sorted into column blocks within the row block. Now
    * need to sort them by row. Start by evaluating lower and upper row indices */
   SPA[hdl].ilo = (SPA[hdl].idim*me)/nproc;
@@ -640,10 +649,15 @@ logical pnga_sprs_array_assemble(Integer s_a)
   /*
   printf("p[%ld] Distribution on g_i lo: %ld hi: %ld\n",me,lo,hi);
   */
-  if (longidx) {
-    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&ildx,&ld);
+  if (lo <= hi) {
+    if (longidx) {
+      pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&ildx,&ld);
+    } else {
+      pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&isdx,&ld);
+    }
   } else {
-    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&isdx,&ld);
+    ildx = NULL;
+    isdx = NULL;
   }
 
   /* Bin up elements by row index for each column block */

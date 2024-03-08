@@ -1363,6 +1363,14 @@ void pnga_sprs_array_export(Integer s_a, const char* file)
   int *blkmap;
   int *blkoffset;
   int *blksize;
+  int64_t nnz;
+
+  /* find the total number of nonzero elements on each process */
+  nnz = 0;
+  for (iproc = 0; iproc<nprocs; iproc++) {
+    pnga_distribution(SPA[hdl].g_data,iproc,&lo,&hi);
+    if (hi > nnz) nnz = hi;
+  }
 
   /* find low and hi row indices on each processor */
   ilo = (int*)malloc(nprocs*sizeof(int));
@@ -1431,6 +1439,7 @@ void pnga_sprs_array_export(Integer s_a, const char* file)
   if (me == 0) {
     /* open file */
     SPRS = fopen(file,"w");
+    fprintf(SPRS,"%ld\n",nnz);
     /* Loop over all row blocks */
     for (iproc = 0; iproc<nprocs; iproc++) {
       /* find out how much data is on each process, allocate

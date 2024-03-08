@@ -266,6 +266,7 @@ void readweights(){
     for(INDPREC l = 0; l < layer; l++){
       int64_t idim = (int64_t)neuron;
       int64_t jdim = (int64_t)neuron;
+      if (me == 0) printf("Create array for level %d\n",l);
       if (sizeof(VALPREC) == sizeof(float)) {
         weight_matrices[l] = NGA_Sprs_array_create64(idim, jdim, C_FLOAT);
       } else {
@@ -286,6 +287,13 @@ void readweights(){
       }
       // Distribute using a collective operation
       NGA_Sprs_array_assemble(s_a);
+#if 0
+      {
+        char weight_file[64];
+        sprintf(weight_file,"weight_%d.m",l);
+        NGA_Sprs_array_export(s_a,weight_file);
+      }
+#endif
     }
     for(INDPREC l = 0; l < layer; l++){
       delete [] csrdispl[l];
@@ -342,6 +350,7 @@ void readinput(){
       }
     }
     NGA_Sprs_array_assemble(currfeat_s);
+
 #endif
     delete[] row;
     delete[] col;

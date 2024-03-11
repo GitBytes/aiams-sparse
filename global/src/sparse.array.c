@@ -1439,7 +1439,8 @@ void pnga_sprs_array_export(Integer s_a, const char* file)
   if (me == 0) {
     /* open file */
     SPRS = fopen(file,"w");
-    fprintf(SPRS,"%ld\n",nnz);
+    fprintf(SPRS,"\%\%MatrixMarket matrix coordinate real general\n");
+    fprintf(SPRS,"%ld %ld %ld\n",SPA[hdl].idim, SPA[hdl].jdim, nnz);
     /* Loop over all row blocks */
     for (iproc = 0; iproc<nprocs; iproc++) {
       /* find out how much data is on each process, allocate
@@ -1484,24 +1485,24 @@ void pnga_sprs_array_export(Integer s_a, const char* file)
             for (k=tlo; k<thi; k++) {
               if (type == C_FLOAT) {
                 float val = ((float*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_DBL) {
                 double val = ((double*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_INT) {
                 int val = ((int*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_LONG) {
                 int64_t val = ((int64_t*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_SCPL) {
                 float rval = ((float*)vptr)[2*k+loffset];
                 float ival = ((float*)vptr)[2*k+1+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],rval,ival);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,rval,ival);
               } else if (type == C_DCPL) {
                 double rval = ((double*)vptr)[2*k+loffset];
                 double ival = ((double*)vptr)[2*k+1+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],rval,ival);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,rval,ival);
               }
             }
           } else {
@@ -1512,24 +1513,24 @@ void pnga_sprs_array_export(Integer s_a, const char* file)
             for (k=tlo; k<thi; k++) {
               if (type == C_FLOAT) {
                 float val = ((float*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_DBL) {
                 double val = ((double*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_INT) {
                 int val = ((int*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_LONG) {
                 int64_t val = ((int64_t*)vptr)[k+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],val);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,val);
               } else if (type == C_SCPL) {
                 float rval = ((float*)vptr)[2*k+loffset];
                 float ival = ((float*)vptr)[2*k+1+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],rval,ival);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,rval,ival);
               } else if (type == C_DCPL) {
                 double rval = ((double*)vptr)[2*k+loffset];
                 double ival = ((double*)vptr)[2*k+1+loffset];
-                fprintf(SPRS,frmt,iilo,jdx[k],rval,ival);
+                fprintf(SPRS,frmt,iilo+1,jdx[k]+1,rval,ival);
               }
             }
           }

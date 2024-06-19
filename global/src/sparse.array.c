@@ -66,6 +66,13 @@
 
 #define ENABLE_PREALLOC 1
 
+extern int _comex_fence;
+extern double _comex_time_send;
+extern double _comex_time_recv;
+extern double _comex_time_isend;
+extern double _comex_time_irecv;
+extern double _comex_time_wait;
+
 _sparse_array *SPA;
 /**
  * Initial number of values that can be stored on a processor before needing to
@@ -73,6 +80,16 @@ _sparse_array *SPA;
  */
 #define INIT_BUF_SIZE 1024
 
+double time_get;
+double time_create;
+double time_setdata;
+double time_setirreg;
+double time_alloc;
+double time_gop1;
+double time_gop2;
+double time_sync;
+long   cnt_get;
+long   size_get;
 /**
  * Internal function to initialize sparse array data structures. This needs to
  * be called somewhere inside ga_initialize
@@ -292,6 +309,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
   int64_t *row_info;
   int64_t max_nnz;
   Integer *row_nnz;
+  Integer nnz;
 
   /* set variable that distinguishes between long and ints for indices */
   if (SPA[hdl].idx_size == sizeof(int64_t)) {
@@ -342,6 +360,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
      *    offset: offset in g_j and g_data for column indices and data
      *            values for block
      *    blkend: last index  g_j and g_data for block
+     *    iblk: column block index
      * Indices in bounding block are unit based.
      */
     g_blk = pnga_create_handle();
@@ -395,6 +414,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
     totalvals += (Integer)size[i];
   }
   free(size);
+  nnz = totalvals;
   SPA[hdl].g_data = pnga_create_handle();
   pnga_set_data(SPA[hdl].g_data,one,&totalvals,SPA[hdl].type);
   pnga_set_irreg_distr(SPA[hdl].g_data,map,&nproc);
@@ -811,10 +831,10 @@ logical pnga_sprs_array_assemble(Integer s_a)
       row_info[i*7+5] = row_info[i*7+4]+SPA[hdl].blksize[iblk]-1;
     } else {
       /* block contains no data */
-      row_info[i*7  ] = 0;
-      row_info[i*7+1] = 0;
-      row_info[i*7+2] = 0;
-      row_info[i*7+3] = 0;
+      row_info[i*7  ] = SPA[hdl].ilo+1;
+      row_info[i*7+1] = SPA[hdl].ihi+1;
+      row_info[i*7+2] = jlo;
+      row_info[i*7+3] = jhi;
       if (i == 0) {
         row_info[4] = 1;
         row_info[5] = 0;
@@ -838,7 +858,6 @@ logical pnga_sprs_array_assemble(Integer s_a)
     tld[1] = 1;
     pnga_put(g_blk,tlo,thi,row_info,tld);
     pnga_pgroup_sync(SPA[hdl].grp);
-    /* pnga_print(g_blk); */
   }
 
   pnga_release(SPA[hdl].g_data,&lo,&hi);
@@ -855,6 +874,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
   free(map);
 
   SPA[hdl].ready = 1;
+  if (me == 0) {
+    printf(" Creating sparse matrix with %ld non-zeros\n",(long)nnz);
+  }
   return ret;
 }
 
@@ -2048,6 +2070,9 @@ Integer pnga_sprs_array_duplicate(Integer s_a)
   if (!pnga_duplicate(SPA[hdl].g_j,&SPA[new_hdl].g_j,"sparse_i_index_copy")) {
     pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_i",0);
   }
+  if (!pnga_duplicate(SPA[hdl].g_blk,&SPA[new_hdl].g_blk,"sparse_g_block_copy")) {
+    pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_blk",0);
+  }
   /* Copy data from old array to new array */
   p_trans[0]='N';
   p_trans[1]='\0';
@@ -2057,13 +2082,23 @@ Integer pnga_sprs_array_duplicate(Integer s_a)
   pnga_copy_patch(p_trans,SPA[hdl].g_j,&lo,&hi,SPA[new_hdl].g_j,&lo,&hi);
   pnga_distribution(SPA[new_hdl].g_data,me,&lo,&hi);
   pnga_copy_patch(p_trans,SPA[hdl].g_data,&lo,&hi,SPA[new_hdl].g_data,&lo,&hi);
+  {
+    Integer tlo[3],thi[3];
+    pnga_distribution(SPA[new_hdl].g_blk,me,tlo,thi);
+    pnga_copy_patch(p_trans,SPA[hdl].g_blk,tlo,thi,SPA[new_hdl].g_blk,tlo,thi);
+  }
   /* copy remaining data structures */
   SPA[new_hdl].ilo = SPA[hdl].ilo;
   SPA[new_hdl].ihi = SPA[hdl].ihi;
   SPA[new_hdl].nblocks = SPA[hdl].nblocks;
   SPA[new_hdl].nval = SPA[hdl].nval;
   SPA[new_hdl].maxval = SPA[hdl].maxval;
+  SPA[new_hdl].max_nnz = SPA[hdl].max_nnz;
   SPA[new_hdl].ready = SPA[hdl].ready;
+  SPA[new_hdl].grp = SPA[hdl].grp;
+  SPA[new_hdl].val = NULL;
+  SPA[new_hdl].idx = NULL;
+  SPA[new_hdl].jdx = NULL;
   if (SPA[new_hdl].nblocks > 0) {
     SPA[new_hdl].blkidx
       = (Integer*)malloc(SPA[new_hdl].nblocks*sizeof(Integer));
@@ -2082,7 +2117,7 @@ Integer pnga_sprs_array_duplicate(Integer s_a)
 
 /**
  * Retrieve a sparse block as a CSR data structure
- * @param s_a sparse array that is to be duplicated
+ * @param s_a sparse array from which data is retrieved
  * @param irow, icol row and column indices of the sparse block.
  *                   These indices range in value from 0 to nproc-1,
  *                   where nproc is the number of processors in
@@ -2110,6 +2145,7 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
   int i, index;
   Integer offset, dummy;
   logical ret = 1;
+  double tbeg;
 
   /* retrieve location of block in distributed arrays */
   lo[0] = 1;
@@ -2120,7 +2156,11 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
   hi[2] = icol+1;
   ld[0] = 7;
   ld[1] = 1;
+  tbeg = pnga_wtime();
   pnga_get(SPA[hdl].g_blk,lo,hi,params,ld);
+  time_get += pnga_wtime()-tbeg;
+  cnt_get++;
+  size_get += 7*sizeof(long);
 
   *ilo = params[0];
   *ihi = params[1];
@@ -2130,8 +2170,8 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
   len = params[5]-params[4]+1;
   index = params[6];
   /*
-  printf("p[%ld] Getting block [%d,%d] ilo: %ld ihi: %ld jlo: %ld jhi: %ld len: %ld clo: %ld chi: %ld\n",
-      pnga_nodeid(),irow,icol,*ilo,*ihi,*jlo,*jhi,len,params[4],params[5]);
+  printf("p[%ld] Getting block [%d,%d] ilo: %ld ihi: %ld jlo: %ld jhi: %ld len: %ld clo: %ld chi: %ld nodata: %d\n",
+      pnga_nodeid(),irow,icol,*ilo,*ihi,*jlo,*jhi,len,params[4],params[5],params[6]);
       */
   if (len > 0) {
     *idx = (Integer*)malloc((*ihi-*ilo+2)*sizeof(Integer));
@@ -2140,18 +2180,28 @@ logical pnga_sprs_array_get_block(Integer s_a, Integer irow, Integer icol,
     lo[0] = params[4];
     hi[0] = params[5];
     ld[0] = 1;
+    tbeg = pnga_wtime();
     pnga_get(SPA[hdl].g_j,lo,hi,*jdx,ld);
     pnga_get(SPA[hdl].g_data,lo,hi,*data,ld);
+    time_get += pnga_wtime()-tbeg;
+    cnt_get += 2;
+    size_get += (hi[0]-lo[0]+1)*SPA[hdl].idx_size;
+    size_get += (hi[0]-lo[0]+1)*SPA[hdl].size;
 
     if (index == -1) {
-      printf("p[%d] irow: %d icol: %d iblk: %d ilo: %d ihi: %d jlo: %d jhi: %d len: %d\n",
+      printf("p[%d] irow: %d icol: %d iblk: %d ilo: %d ihi: %d"
+          " jlo: %d jhi: %d len: %d\n",
           pnga_nodeid(),irow,icol,index,*ilo,*ihi,*jlo,*jhi,len);
       pnga_error("sprs_array_get_block no block found",index);
     }
     pnga_distribution(SPA[hdl].g_i,irow,&offset,&dummy);
     lo[0] = offset+index*(*ihi-*ilo+2);
     hi[0] = offset+(index+1)*(*ihi-*ilo+2)-1;
+    tbeg = pnga_wtime();
     pnga_get(SPA[hdl].g_i,lo,hi,*idx,ld);
+    time_get += pnga_wtime()-tbeg;
+    cnt_get++;
+    size_get += (hi[0]-lo[0]+1)*SPA[hdl].idx_size;
     /*
     printf("p[%ld] row offsets in get_block for block: %ld icol %ld\n",
         pnga_nodeid(),index,SPA[hdl].blkidx[index]);
@@ -2461,7 +2511,10 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   Integer ilen;
   Integer max_nnz_a, max_nnz_b;
   Integer *row_nnz;
+  Integer nnz;
   int64_t max_nnz;
+  double tbeg, time, tbeg2, time2;
+  tbeg = pnga_wtime();
   /* Do some initial verification to see if matrix multiply is possible */
   if (SPA[hdl_a].type != SPA[hdl_b].type) {
     pnga_error("(ga_sprs_array_matmat_multiply) types of sparse matrices"
@@ -2512,8 +2565,18 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   for (i=0; i<bufsize; i++) top[i] = -1;
   for (i=0; i<bufsize; i++) list[i] = -1;
   lcnt = 0;
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply initialization:            %16.8f\n",time);
+  }
   /* loop over processors in row and then loop over processor in column.
    * Multiply block pairs */
+  time2 = 0.0;
+  time_get = 0.0;
+  cnt_get = 0;
+  size_get = 0;
+  tbeg = pnga_wtime();
   for (l=0; l<nprocs; l++) {
     for (n=0; n<nprocs; n++) {
       Integer *idx_a, *jdx_a, *idx_b, *jdx_b;
@@ -2529,6 +2592,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
             &data_b, &ilo_b, &ihi_b, &jlo_b, &jhi_b)) continue;
       idx_b = (Integer*)iptr;
       jdx_b = (Integer*)jptr;
+      tbeg2 = pnga_wtime();
       if (type == C_INT) {
         SPRS_REAL_MATMAT_MULTIPLY_M(int,idx_a,jdx_a,idx_b,jdx_b);
       } else if (type == C_LONG) {
@@ -2544,6 +2608,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       } else if (type == C_DCPL) {
         SPRS_COMPLEX_MATMAT_MULTIPLY_M(double,idx_a,jdx_a,idx_b,jdx_b);
       }
+      time2 += pnga_wtime()-tbeg2;
       if (idx_a != NULL) free(idx_a);
       if (jdx_a != NULL) free(jdx_a);
       if (data_a != NULL) free(data_a);
@@ -2552,12 +2617,25 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       if (data_b != NULL) free(data_b);
     }
   }
+  tbeg2 = pnga_wtime();
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time_sync = pnga_wtime()-tbeg2;
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply matrix kernel multiply:    %16.8f\n",time);
+    printf("   Time spent in local multiplies:      %16.8f\n",time2);
+    printf("   Time spent in get:                   %16.8f\n",time_get);
+    printf("   Time spent in sync:                  %16.8f\n",time_sync);
+    printf("   Number of times get called:          %16ld\n",cnt_get);
+    printf("   Number of bytes moved in get:        %16ld\n",size_get);
+  }
 
   /* At this point all blocks have been multiplied and the resulting
    * values are stored in the link list defined by top, list, idx,
    * jdx, data. No data needs to be moved, but all elements need to
    * be resorted into blocks and then into rows. Start by binning
    * data into column and row blocks. */
+  tbeg = pnga_wtime();
   free(top);
   for (i=0; i<bufsize; i++) list[i] = -1;
   ilo = SPA[hdl_a].ilo;
@@ -2607,7 +2685,13 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   for (i=1; i<nblocks; i++) {
     SPA[hdl_c].offset[i] = SPA[hdl_c].offset[i-1]+SPA[hdl_c].blksize[i-1];
   }
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply create product array:      %16.8f\n",time);
+  }
 
+  tbeg = pnga_wtime();
   SPA[hdl_c].nblocks = nblocks;
   SPA[hdl_c].ilo = ilo;
   SPA[hdl_c].ihi = ihi;
@@ -2639,8 +2723,20 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   free(idx);
   free(jdx);
   free(data);
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply sort into column blocks:   %16.8f\n",time);
+  }
 
   /* Set up global arrays to hold distributed indices and non-zero values */
+  tbeg = pnga_wtime();
+  time_create = 0.0;
+  time_setdata = 0.0;
+  time_setirreg = 0.0;
+  time_alloc = 0.0;
+  time_gop1 = 0.0;
+  time_gop2 = 0.0;
   {
     int64_t isize = (rowdim+1)*nblocks;
     int64_t totalsize = 0;
@@ -2648,17 +2744,20 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     Integer *offset = (Integer*)malloc(nprocs*sizeof(Integer));
     Integer *tmp = (Integer*)malloc(nprocs*sizeof(Integer));
     Integer *map = (Integer*)malloc(nprocs*sizeof(Integer));
+    double ttbeg;
     /* set up array to hold row indices. Evaluate offsets for rows */
     for (i=0; i<nprocs; i++) {
       offset[i] = 0;
       tmp[i] = 0;
     }
     tmp[me] = isize;
+    ttbeg = pnga_wtime();
     if (sizeof(Integer) == 8) {
       pnga_pgroup_gop(SPA[hdl_a].grp,C_LONG,tmp,nprocs,"+");
     } else {
       pnga_pgroup_gop(SPA[hdl_a].grp,C_INT,tmp,nprocs,"+");
     }
+    time_gop1 += pnga_wtime()-ttbeg;
     offset[0] = 0;
     for (i=0; i<nprocs; i++) {
       totalsize += tmp[i];
@@ -2666,14 +2765,22 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       map[i] = offset[i]+1; /* 1-based indexing for map array */
     }
 
+    ttbeg = pnga_wtime();
     SPA[hdl_c].g_i = pnga_create_handle();
+    time_create += pnga_wtime()-ttbeg;
+    ttbeg = pnga_wtime();
     if (longidx) {
       pnga_set_data(SPA[hdl_c].g_i,ndim,&totalsize,C_LONG);
     } else {
       pnga_set_data(SPA[hdl_c].g_i,ndim,&totalsize,C_INT);
     }
+    time_setdata += pnga_wtime()-ttbeg;
+    ttbeg = pnga_wtime();
     pnga_set_irreg_distr(SPA[hdl_c].g_i,map,&nprocs);
+    time_setirreg += pnga_wtime()-ttbeg;
+    ttbeg = pnga_wtime();
     pnga_allocate(SPA[hdl_c].g_i);
+    time_alloc += pnga_wtime()-ttbeg;
     /* set up arrays to hold column indices and data. Evaluate offsets
      * for row blocks*/
     for (i=0; i<nprocs; i++) {
@@ -2681,11 +2788,13 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       tmp[i] = 0;
     }
     tmp[me] = lcnt;
+    ttbeg = pnga_wtime();
     if (sizeof(Integer) == 8) {
       pnga_pgroup_gop(SPA[hdl_a].grp,C_LONG,tmp,nprocs,"+");
     } else {
       pnga_pgroup_gop(SPA[hdl_a].grp,C_INT,tmp,nprocs,"+");
     }
+    time_gop2 += pnga_wtime()-ttbeg;
     offset[0] = 0;
     totalsize = 0;
     for (i=0; i<nprocs; i++) {
@@ -2693,23 +2802,43 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
       if (i>0) offset[i] = offset[i-1]+tmp[i-1];
       map[i] = offset[i]+1; /* 1-based indexing for map array */
     }
+    ttbeg = pnga_wtime();
     SPA[hdl_c].g_j = pnga_create_handle();
     SPA[hdl_c].g_data = pnga_create_handle();
+    time_create += pnga_wtime()-ttbeg;
+    nnz = totalsize;
+    ttbeg = pnga_wtime();
     if (longidx) {
       pnga_set_data(SPA[hdl_c].g_j,ndim,&totalsize,C_LONG);
     } else {
       pnga_set_data(SPA[hdl_c].g_j,ndim,&totalsize,C_INT);
     }
     pnga_set_data(SPA[hdl_c].g_data,ndim,&totalsize,SPA[hdl_c].type);
+    time_setdata += pnga_wtime()-ttbeg;
+    ttbeg = pnga_wtime();
     pnga_set_irreg_distr(SPA[hdl_c].g_j,map,&nprocs);
     pnga_set_irreg_distr(SPA[hdl_c].g_data,map,&nprocs);
+    time_setirreg += pnga_wtime()-ttbeg;
+    ttbeg = pnga_wtime();
     pnga_allocate(SPA[hdl_c].g_j);
     pnga_allocate(SPA[hdl_c].g_data);
+    time_alloc += pnga_wtime()-ttbeg;
     free(map);
     free(tmp);
     free(offset);
   }
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply set up final arrays:       %16.8f\n",time);
+    printf("   Time spent creating handle:          %16.8f\n",time_create);
+    printf("   Time spent in setting data:          %16.8f\n",time_setdata);
+    printf("   Time spent in setting irregular;     %16.8f\n",time_setirreg);
+    printf("   Time spent in allocation:            %16.8f\n",time_alloc);
+    printf("   Time spent in first reduction:       %16.8f\n",time_gop1);
+    printf("   Time spent in second reduction:      %16.8f\n",time_gop2);
+  }
   /* organize row block into column blocks in CSR format */
+  tbeg = pnga_wtime();
   {
     int *ti, *tj;
     int64_t *lti, *ltj;
@@ -2823,7 +2952,13 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   SPA[hdl_c].jdx = NULL;
   SPA[hdl_c].val= NULL;
   free(count);
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply create final distribution: %16.8f\n",time);
+  }
 
+  tbeg = pnga_wtime();
   /*DEBUG*/
 #if 0
   {
@@ -2962,10 +3097,10 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
         row_info[i*7+5] = row_info[i*7+4]+SPA[hdl_c].blksize[iblk]-1;
       } else {
         /* block contains no data */
-        row_info[i*7  ] = 0;
-        row_info[i*7+1] = 0;
-        row_info[i*7+2] = 0;
-        row_info[i*7+3] = 0;
+        row_info[i*7  ] = SPA[hdl_c].ilo+1;
+        row_info[i*7+1] = SPA[hdl_c].ihi+1;
+        row_info[i*7+2] = jlo;
+        row_info[i*7+3] = jhi;
         if (i == 0) {
           row_info[4] = 1;
           row_info[5] = 0;
@@ -2993,6 +3128,12 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
     free(row_info);
   }
   SPA[hdl_c].ready = 1;
+  pnga_pgroup_sync(SPA[hdl_a].grp);
+  time = pnga_wtime()-tbeg;
+  if (me == 0) {
+    printf(" Mat-mat multiply create array metadata:     %16.8f\n",time);
+    printf(" Mat-mat multiply number of nonzeros:        %16d\n",nnz);
+  }
   return s_c;
 }
 #undef SPRS_REAL_MATMAT_MULTIPLY_M
@@ -3595,10 +3736,10 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
         row_info[i*7+5] = row_info[i*7+4]+SPA[handle].blksize[iblk]-1;
       } else {
         /* block contains no data */
-        row_info[i*7  ] = 0;
-        row_info[i*7+1] = 0;
-        row_info[i*7+2] = 0;
-        row_info[i*7+3] = 0;
+        row_info[i*7  ] = SPA[handle].ilo+1;
+        row_info[i*7+1] = SPA[handle].ihi+1;
+        row_info[i*7+2] = jlo;
+        row_info[i*7+3] = jhi;
         if (i == 0) {
           row_info[4] = 1;
           row_info[5] = 0;
@@ -5022,10 +5163,10 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
         row_info[i*7+5] = row_info[i*7+4]+SPA[hdl_c].blksize[iblk]-1;
       } else {
         /* block contains no data */
-        row_info[i*7  ] = 0;
-        row_info[i*7+1] = 0;
-        row_info[i*7+2] = 0;
-        row_info[i*7+3] = 0;
+        row_info[i*7  ] = SPA[hdl_c].ilo+1;
+        row_info[i*7+1] = SPA[hdl_c].ihi+1;
+        row_info[i*7+2] = jlo;
+        row_info[i*7+3] = jhi;
         if (i == 0) {
           row_info[4] = 1;
           row_info[5] = 0;
@@ -5055,3 +5196,365 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
   SPA[hdl_c].ready = 1;
   return s_c;
 }
+
+#define SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(_type,_idx_type)                  \
+{                                                                             \
+  /* Loop over rows */                                                        \
+  for (i=ilo_c; i<=ihi_c; i++) {                                               \
+    _idx_type *_idx_c = (_idx_type*)iptr;                                     \
+    _idx_type *_jdx_c = (_idx_type*)jptr;                                     \
+    ncol = _idx_c[i+1-ilo_c]-_idx_c[i-ilo_c];                                 \
+    /* loop over elements in row */                                           \
+    for (j=0; j<ncol; j++) {                                                  \
+      Integer _idx, _jdx, _jabs, _kdim;                                       \
+      _idx = i-ilo_c;                                                         \
+      _jdx = _jdx_c[_idx_c[_idx] + j];                                        \
+      printf("p[%d] Evaluate element (%d,%d)\n",me,i,_jdx); \
+      if (trans) {                                                            \
+        _jabs = _jdx - jlo_c;                                                 \
+        _kdim = jhi_b-jlo_b+1;                                                \
+        /* now have coordinates of C in block. Calculate contribution from */ \
+        /* multiplying corresponding rows in blocks of A and B */             \
+        for (k=0; k<_kdim; k++) {                                             \
+          if (i==0 && _jdx ==0) { \
+            printf("p[%d] a'[%d,%d]: %d\n",me,_jabs,k,((_type*)data_a)[k+_idx*lda]); \
+            printf("p[%d] b'[%d,%d]: %d\n",me,k,_idx,((_type*)data_b)[_jabs+k*ldb]); \
+          } \
+          ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_b)[_jabs+k*ldb]   \
+          * ((_type*)data_a)[k+lda*_idx];                                     \
+        }                                                                     \
+      } else {                                                                \
+        _jabs = _jdx - jlo_c;                                                 \
+        _kdim = jhi_a-jlo_a+1;                                                \
+        /* now have coordinates of C in block. Calculate contribution from */ \
+        /* multiplying corresponding rows in blocks of A and B */             \
+        for (k=0; k<_kdim; k++) {                                             \
+          if (i==0) { \
+            printf("p[%d] a[%d,%d]: %d\n",me,_idx,k,((_type*)data_a)[_jabs+k*lda]); \
+            printf("p[%d] b[%d,%d]: %d\n",me,k,_jabs,((_type*)data_b)[k+_idx*lda]); \
+          } \
+          ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_a)[_jabs+k*lda]   \
+          * ((_type*)data_b)[k+ldb*_idx];                                     \
+        }                                                                     \
+      }                                                                       \
+    }                                                                         \
+  }                                                                           \
+}
+
+#define SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(_type,_idx_type)               \
+{                                                                             \
+  /* Loop over rows */                                                        \
+  for (i=ilo_c; i<=ihi_c; i++) {                                               \
+    _idx_type *_idx_c = (_idx_type*)iptr;                                     \
+    _idx_type *_jdx_c = (_idx_type*)jptr;                                     \
+    ncol = _idx_c[i+1-ilo_c]-_idx_c[i-ilo_c];                                 \
+    /* loop over elements in row */                                           \
+    for (j=0; j<ncol; j++) {                                                  \
+      Integer _idx, _jdx, _jabs, _kdim;                                       \
+      _idx = i-ilo_c;                                                         \
+      _jdx = ((_idx_type*)jptr)[_idx] + j;                                    \
+      _jabs = _jdx - jlo_a;                                                   \
+      _kdim = jhi_a-jlo_a+1;                                                  \
+      /* now have coordinates of C in block. Calculate contribution from */   \
+      /* multiplying corresponding rows in blocks of A and B */               \
+      for (k=0; k<_kdim; k++) {                                               \
+        _type ra, ia, rb, ib;                                                 \
+        ra = ((_type*)data_a)[2*(_idx+k*lda)];                                \
+        ia = ((_type*)data_a)[2*(_idx+k*lda)+1];                              \
+        rb = ((_type*)data_b)[2*(k+_jabs*ldb)];                               \
+        ib = ((_type*)data_b)[2*(k+_jabs*ldb)+1];                             \
+        ((_type*)data_c)[2*(_idx_c[_idx]+j)] += (ra*rb-ia*ib);                \
+        ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += (ra*ib+ia*rb);              \
+      }                                                                       \
+    }                                                                         \
+  }                                                                           \
+}
+
+/**
+ * Evaluate the product of dense matrices A and B at the non-zero values
+ * of C. Values of C are overwritten
+ * @param g_a dense array A
+ * @param g_b dense array B
+ * @param s_c sparse array C
+ * @param trans matrices are transposed. Needed for C-interface
+ */
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak wnga_sprs_array_sampled_multiply = pnga_sprs_array_sampled_multiply
+#endif
+void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
+    Integer trans)
+{
+  Integer hdl_a = g_a+GA_OFFSET;
+  Integer hdl_b = g_b+GA_OFFSET;
+  Integer hdl_c = s_c+GA_OFFSET;
+  Integer elemsize;
+  Integer idim, jdim;
+  Integer i, j, k, l, m, n;
+  Integer iblock;
+  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_a].grp);
+  Integer me = pnga_pgroup_nodeid(SPA[hdl_a].grp);
+  Integer longidx;
+  Integer type;
+  Integer ncol;
+  long *column_info;
+  printf("p[%d] Starting sampled multiply\n",me);
+  /* Do some initial verification to see if matrix multiply is possible */
+  if (GA[hdl_a].type != GA[hdl_b].type) {
+    pnga_error("(ga_sprs_array_sampled_matmat_multiply) types of dense matrices"
+    " A and B must match",0);
+  }
+  if (SPA[hdl_c].type != GA[hdl_b].type) {
+    pnga_error("(ga_sprs_array_sampled_matmat_multiply) types of sparse matrix"
+    " C and dense matrix B must match",0);
+  }
+  type = GA[hdl_a].type;
+  if (GA[hdl_a].p_handle != GA[hdl_b].p_handle) {
+    pnga_error("(ga_sprs_array_sampled_matmat_multiply) matrices A and B must"
+    " be on the same group",0);
+  }
+  if (SPA[hdl_c].grp != GA[hdl_b].p_handle) {
+    pnga_error("(ga_sprs_array_sampled_matmat_multiply) matrices C and B must"
+    " be on the same group",0);
+  }
+  if (GA[hdl_a].ndim != 2 || GA[hdl_b].ndim != 2) {
+    pnga_error("(ga_sprs_array_sampled_matmat_multiply) dimension of matrices"
+    " A and B must be 2",0);
+  }
+  if (trans) {
+    if (GA[hdl_b].dims[1] != GA[hdl_a].dims[0]) {
+      pnga_error("(ga_sprs_array_sampled_matmat_multiply) column dimension of"
+          " A must match row dimension of B",0);
+    }
+    if (SPA[hdl_c].idim != GA[hdl_a].dims[1] ||
+        SPA[hdl_c].jdim != GA[hdl_b].dims[0]) {
+      pnga_error("(ga_sprs_array_sampled_matmat_multiply) row dimension of"
+          " C must match row dimension of A and column dimension of C must"
+          " match column dimension of B",0);
+    }
+  } else {
+    if (GA[hdl_a].dims[1] != GA[hdl_b].dims[0]) {
+      pnga_error("(ga_sprs_array_sampled_matmat_multiply) column dimension of"
+          " A must match row dimension of B",0);
+    }
+    if (SPA[hdl_c].idim != GA[hdl_a].dims[0] ||
+        SPA[hdl_c].jdim != GA[hdl_b].dims[1]) {
+      pnga_error("(ga_sprs_array_sampled_matmat_multiply) row dimension of"
+          " C must match row dimension of A and column dimension of C must"
+          " match column dimension of B",0);
+    }
+  }
+  if (SPA[hdl_c].idx_size == sizeof(int64_t)) {
+    longidx = 1;
+  } else {
+    longidx = 0;
+  }
+  elemsize = GA[hdl_a].size;
+  idim = SPA[hdl_c].idim;
+  jdim = SPA[hdl_c].jdim;
+
+  /* get information on row partitions from g_blk */
+  printf("p[%d] Getting block info\n",me);
+  column_info = (long*)malloc(7*nprocs*sizeof(long));
+  {
+    Integer tlo[3], thi[3], tld[2];
+    tlo[0] = 1;
+    thi[0] = 7;
+    tlo[1] = 1;
+    thi[1] = nprocs;
+    tlo[2] = me+1;
+    thi[2] = me+1;
+    tld[0] = 7;
+    tld[1] = nprocs;
+    pnga_get(SPA[hdl_c].g_blk,tlo,thi,column_info,tld);
+  }
+  printf("p[%d] Received block info\n",me);
+  /* loop over blocks in row that contain data and then loop over block pairs. */
+  for (iblock=0; iblock<SPA[hdl_c].nblocks; iblock++) {
+    Integer ilo_c, ihi_c, jlo_c, jhi_c;
+    void *iptr, *jptr, *data_c;
+    int64_t *lidx_c, *ljdx_c;
+    int *sidx_c, *sjdx_c;
+    n = SPA[hdl_c].blkidx[iblock];
+    ilo_c = SPA[hdl_c].ilo;
+    ihi_c = SPA[hdl_c].ihi;
+  printf("p[%d] Requesting column distribution\n",me);
+    pnga_sprs_array_column_distribution(s_c,n,&jlo_c,&jhi_c);
+  printf("p[%d] Received column distribution\n",me);
+    /* get pointers to data in C */
+    pnga_sprs_array_access_col_block(s_c,n,&iptr,&jptr,&data_c);
+  printf("p[%d] Received access to C.\n",me);
+    /* loop over data in C and set all values to zero */
+#define REAL_SET_ZERO_M(_type,_idx,_vptr)              \
+      {                                                \
+        ((_type*)_vptr)[_idx] = (_type)0;              \
+      }
+#define COMPLEX_SET_ZERO_M(_type,_idx,_vptr)           \
+      {                                                \
+        ((_type*)_vptr)[2*_idx] = (_type)0;            \
+        ((_type*)_vptr)[2*_idx+1] = (_type)0;          \
+      }
+    for (i=ilo_c; i<=ihi_c; i++) {
+      if (longidx) {
+        Integer nelems;
+        lidx_c = (int64_t*)iptr;
+        ljdx_c = (int64_t*)jptr;
+        ncol = lidx_c[i+1-ilo_c]-lidx_c[i-ilo_c];
+        /* loop over elements in row */
+        for (j=0; j<ncol; j++) {
+          if (type == C_INT) {
+            REAL_SET_ZERO_M(int,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_LONG) {
+            REAL_SET_ZERO_M(long,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_LONGLONG) {
+            REAL_SET_ZERO_M(long long,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_FLOAT) {
+            REAL_SET_ZERO_M(float,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_DBL) {
+            REAL_SET_ZERO_M(double,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_SCPL) {
+            COMPLEX_SET_ZERO_M(float,lidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_DCPL) {
+            COMPLEX_SET_ZERO_M(double,lidx_c[i-ilo_c]+j,data_c);
+          }
+        }
+      } else {
+        sidx_c = (int*)iptr;
+        sjdx_c = (int*)jptr;
+        ncol = sidx_c[i+1-ilo_c]-sidx_c[i-ilo_c];
+        /* loop over elements in row */
+        for (j=0; j<ncol; j++) {
+          if (type == C_INT) {
+            REAL_SET_ZERO_M(int,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_LONG) {
+            REAL_SET_ZERO_M(long,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_LONGLONG) {
+            REAL_SET_ZERO_M(long long,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_FLOAT) {
+            REAL_SET_ZERO_M(float,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_DBL) {
+            REAL_SET_ZERO_M(double,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_SCPL) {
+            COMPLEX_SET_ZERO_M(float,sidx_c[i-ilo_c]+j,data_c);
+          } else if (type == C_DCPL) {
+            COMPLEX_SET_ZERO_M(double,sidx_c[i-ilo_c]+j,data_c);
+          }
+        }
+      }
+    }
+#undef REAL_SET_ZERO_M
+#undef COMPLEX_SET_ZERO_M
+    for (l=0; l<nprocs; l++) { /* loop over block pairs */
+      Integer alo[2], ahi[2], blo[2], bhi[2], lda, ldb;
+      void *data_a, *data_b;
+      Integer asize, bsize;
+      Integer ilo_a, ihi_a, jlo_a, jhi_a;
+      Integer ilo_b, ihi_b, jlo_b, jhi_b;
+      /* calculate bounding indices for A and B blocks */
+      if (trans) {
+        ilo_a = (Integer)(column_info[7*l]);
+        ihi_a = (Integer)(column_info[7*l+1]);
+        jlo_a = ilo_c;
+        jhi_a = ihi_c;
+        ilo_b = jlo_c;
+        ihi_b = jhi_c;
+        jlo_b = ilo_a;
+        jhi_b = ihi_a;
+      } else {
+        ilo_a = ilo_c;
+        ihi_a = ihi_c;
+        jlo_a = (Integer)(column_info[7*l]);
+        jhi_a = (Integer)(column_info[7*l+1]);
+        ilo_b = jlo_a;
+        ihi_b = jhi_a;
+        jlo_b = jlo_c;
+        jhi_b = jhi_c;
+      }
+      asize = (ihi_a-ilo_a+1)*(jhi_a-jlo_a+1);
+      bsize = (ihi_b-ilo_b+1)*(jhi_b-jlo_b+1);
+      printf("p[%d] trans: %d ilo_a: %d ihi_a: %d jlo_a: %d jhi_a: %d\n",me,trans,ilo_a,ihi_a,jlo_a,jhi_a);
+      printf("p[%d] trans: %d ilo_b: %d ihi_b: %d jlo_b: %d jhi_b: %d\n",me,trans,ilo_b,ihi_b,jlo_b,jhi_b);
+      if (trans) {
+        alo[0] = ilo_a;
+        ahi[0] = ihi_a;
+        alo[1] = jlo_a+1;
+        ahi[1] = jhi_a+1;
+        blo[0] = ilo_b+1;
+        bhi[0] = ihi_b+1;
+        blo[1] = jlo_b;
+        bhi[1] = jhi_b;
+      } else {
+        alo[0] = ilo_a+1;
+        ahi[0] = ihi_a+1;
+        alo[1] = jlo_a;
+        ahi[1] = jhi_a;
+        blo[0] = ilo_b;
+        bhi[0] = ihi_b;
+        blo[1] = jlo_b+1;
+        bhi[1] = jhi_b+1;
+      }
+      lda = ahi[0]-alo[0]+1;
+      ldb = bhi[0]-blo[0]+1;
+      /* get data blocks from A and B */
+      data_a = malloc(asize*elemsize);
+      data_b = malloc(bsize*elemsize);
+  printf("p[%d] Getting block from A \n",me);
+      pnga_get(g_a, alo, ahi, data_a, &lda);
+  printf("p[%d] Received block from A. Requesting block from B\n",me);
+       for  (i=0; i<ahi[0]-alo[0]+1; i++) {
+         printf("A row %d: ",i);
+         for  (j=0; j<ahi[1]-alo[1]+1; j++) {
+           printf(" %2d",((int*)data_a)[i+lda*j]);
+         }
+         printf("\n");
+       }
+      pnga_get(g_b, blo, bhi, data_b, &ldb);
+  printf("p[%d] Received block from B.\n",me);
+       for  (i=0; i<bhi[0]-blo[0]+1; i++) {
+         printf("B row %d: ",i);
+         for  (j=0; j<bhi[1]-blo[1]+1; j++) {
+           printf(" %2d",((int*)data_b)[i+ldb*j]);
+         }
+         printf("\n");
+       }
+      if (longidx) {
+        if (type == C_INT) {
+          printf("p[%d] Calling MATMAT_MULTIPLY for blocks %d,%d\n",me,n,l);
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(int,int64_t);
+        } else if (type == C_LONG) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(long,int64_t);
+        } else if (type == C_LONGLONG) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(long long,int64_t);
+        } else if (type == C_FLOAT) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(float,int64_t);
+        } else if (type == C_DBL) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(double,int64_t);
+        } else if (type == C_SCPL) {
+          SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(float,int64_t);
+        } else if (type == C_DCPL) {
+          SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(double,int64_t);
+        }
+      } else {
+        if (type == C_INT) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(int,int);
+        } else if (type == C_LONG) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(long,int);
+        } else if (type == C_LONGLONG) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(long long,int);
+        } else if (type == C_FLOAT) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(float,int);
+        } else if (type == C_DBL) {
+          SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(double,int);
+        } else if (type == C_SCPL) {
+          SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(float,int);
+        } else if (type == C_DCPL) {
+          SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(double,int);
+        }
+      }
+      free(data_a);
+      free(data_b);
+    }
+  }
+  free(column_info);
+}
+#undef SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M
+#undef SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M

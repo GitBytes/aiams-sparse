@@ -5209,17 +5209,12 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
       Integer _idx, _jdx, _jabs, _kdim;                                       \
       _idx = i-ilo_c;                                                         \
       _jdx = _jdx_c[_idx_c[_idx] + j];                                        \
-      printf("p[%d] Evaluate element (%d,%d)\n",me,i,_jdx); \
       if (trans) {                                                            \
         _jabs = _jdx - jlo_c;                                                 \
         _kdim = jhi_b-jlo_b+1;                                                \
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
         for (k=0; k<_kdim; k++) {                                             \
-          if (i==0 && _jdx ==0) { \
-            printf("p[%d] a'[%d,%d]: %d\n",me,_jabs,k,((_type*)data_a)[k+_idx*lda]); \
-            printf("p[%d] b'[%d,%d]: %d\n",me,k,_idx,((_type*)data_b)[_jabs+k*ldb]); \
-          } \
           ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_b)[_jabs+k*ldb]   \
           * ((_type*)data_a)[k+lda*_idx];                                     \
         }                                                                     \
@@ -5229,10 +5224,6 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
         for (k=0; k<_kdim; k++) {                                             \
-          if (i==0) { \
-            printf("p[%d] a[%d,%d]: %d\n",me,_idx,k,((_type*)data_a)[_jabs+k*lda]); \
-            printf("p[%d] b[%d,%d]: %d\n",me,k,_jabs,((_type*)data_b)[k+_idx*lda]); \
-          } \
           ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_a)[_jabs+k*lda]   \
           * ((_type*)data_b)[k+ldb*_idx];                                     \
         }                                                                     \
@@ -5252,19 +5243,35 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
     for (j=0; j<ncol; j++) {                                                  \
       Integer _idx, _jdx, _jabs, _kdim;                                       \
       _idx = i-ilo_c;                                                         \
-      _jdx = ((_idx_type*)jptr)[_idx] + j;                                    \
-      _jabs = _jdx - jlo_a;                                                   \
-      _kdim = jhi_a-jlo_a+1;                                                  \
-      /* now have coordinates of C in block. Calculate contribution from */   \
-      /* multiplying corresponding rows in blocks of A and B */               \
-      for (k=0; k<_kdim; k++) {                                               \
-        _type ra, ia, rb, ib;                                                 \
-        ra = ((_type*)data_a)[2*(_idx+k*lda)];                                \
-        ia = ((_type*)data_a)[2*(_idx+k*lda)+1];                              \
-        rb = ((_type*)data_b)[2*(k+_jabs*ldb)];                               \
-        ib = ((_type*)data_b)[2*(k+_jabs*ldb)+1];                             \
-        ((_type*)data_c)[2*(_idx_c[_idx]+j)] += (ra*rb-ia*ib);                \
-        ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += (ra*ib+ia*rb);              \
+      _jdx = _jdx_c[_idx_c[_idx] + j];                                        \
+      if (trans) {                                                            \
+        _jabs = _jdx - jlo_c;                                                 \
+        _kdim = jhi_b-jlo_b+1;                                                \
+        /* now have coordinates of C in block. Calculate contribution from */ \
+        /* multiplying corresponding rows in blocks of A and B */             \
+        for (k=0; k<_kdim; k++) {                                             \
+          _type _ra, _rb, _ia, _ib;                                           \
+          _ra = ((_type*)data_a)[2*(k+lda*_idx)];                             \
+          _ia = ((_type*)data_a)[2*(k+lda*_idx)+1];                           \
+          _rb = ((_type*)data_b)[2*(_jabs+ldb*k)];                            \
+          _ib = ((_type*)data_b)[2*(_jabs+ldb*k)+1];                          \
+          ((_type*)data_c)[2*(_idx_c[_idx]+j)] += _ra*_rb-_ia*_ib;            \
+          ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += _ra*_ib+_ia*_rb;          \
+        }                                                                     \
+      } else {                                                                \
+        _jabs = _jdx - jlo_c;                                                 \
+        _kdim = jhi_a-jlo_a+1;                                                \
+        /* now have coordinates of C in block. Calculate contribution from */ \
+        /* multiplying corresponding rows in blocks of A and B */             \
+        for (k=0; k<_kdim; k++) {                                             \
+          _type _ra, _rb, _ia, _ib;                                           \
+          _ra = ((_type*)data_a)[2*(_jabs+lda*k)];                            \
+          _ia = ((_type*)data_a)[2*(_jabs+lda*k)+1];                          \
+          _rb = ((_type*)data_b)[2*(k+ldb*_idx)];                             \
+          _ib = ((_type*)data_b)[2*(k+ldb*_idx)+1];                           \
+          ((_type*)data_c)[2*(_idx_c[_idx]+j)] += _ra*_rb-_ia*_ib;            \
+          ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += _ra*_ib+_ia*_rb;          \
+        }                                                                     \
       }                                                                       \
     }                                                                         \
   }                                                                           \
@@ -5297,7 +5304,6 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
   Integer type;
   Integer ncol;
   long *column_info;
-  printf("p[%d] Starting sampled multiply\n",me);
   /* Do some initial verification to see if matrix multiply is possible */
   if (GA[hdl_a].type != GA[hdl_b].type) {
     pnga_error("(ga_sprs_array_sampled_matmat_multiply) types of dense matrices"
@@ -5353,7 +5359,6 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
   jdim = SPA[hdl_c].jdim;
 
   /* get information on row partitions from g_blk */
-  printf("p[%d] Getting block info\n",me);
   column_info = (long*)malloc(7*nprocs*sizeof(long));
   {
     Integer tlo[3], thi[3], tld[2];
@@ -5367,7 +5372,6 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     tld[1] = nprocs;
     pnga_get(SPA[hdl_c].g_blk,tlo,thi,column_info,tld);
   }
-  printf("p[%d] Received block info\n",me);
   /* loop over blocks in row that contain data and then loop over block pairs. */
   for (iblock=0; iblock<SPA[hdl_c].nblocks; iblock++) {
     Integer ilo_c, ihi_c, jlo_c, jhi_c;
@@ -5377,12 +5381,9 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     n = SPA[hdl_c].blkidx[iblock];
     ilo_c = SPA[hdl_c].ilo;
     ihi_c = SPA[hdl_c].ihi;
-  printf("p[%d] Requesting column distribution\n",me);
     pnga_sprs_array_column_distribution(s_c,n,&jlo_c,&jhi_c);
-  printf("p[%d] Received column distribution\n",me);
     /* get pointers to data in C */
     pnga_sprs_array_access_col_block(s_c,n,&iptr,&jptr,&data_c);
-  printf("p[%d] Received access to C.\n",me);
     /* loop over data in C and set all values to zero */
 #define REAL_SET_ZERO_M(_type,_idx,_vptr)              \
       {                                                \
@@ -5471,8 +5472,6 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
       }
       asize = (ihi_a-ilo_a+1)*(jhi_a-jlo_a+1);
       bsize = (ihi_b-ilo_b+1)*(jhi_b-jlo_b+1);
-      printf("p[%d] trans: %d ilo_a: %d ihi_a: %d jlo_a: %d jhi_a: %d\n",me,trans,ilo_a,ihi_a,jlo_a,jhi_a);
-      printf("p[%d] trans: %d ilo_b: %d ihi_b: %d jlo_b: %d jhi_b: %d\n",me,trans,ilo_b,ihi_b,jlo_b,jhi_b);
       if (trans) {
         alo[0] = ilo_a;
         ahi[0] = ihi_a;
@@ -5497,28 +5496,10 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
       /* get data blocks from A and B */
       data_a = malloc(asize*elemsize);
       data_b = malloc(bsize*elemsize);
-  printf("p[%d] Getting block from A \n",me);
       pnga_get(g_a, alo, ahi, data_a, &lda);
-  printf("p[%d] Received block from A. Requesting block from B\n",me);
-       for  (i=0; i<ahi[0]-alo[0]+1; i++) {
-         printf("A row %d: ",i);
-         for  (j=0; j<ahi[1]-alo[1]+1; j++) {
-           printf(" %2d",((int*)data_a)[i+lda*j]);
-         }
-         printf("\n");
-       }
       pnga_get(g_b, blo, bhi, data_b, &ldb);
-  printf("p[%d] Received block from B.\n",me);
-       for  (i=0; i<bhi[0]-blo[0]+1; i++) {
-         printf("B row %d: ",i);
-         for  (j=0; j<bhi[1]-blo[1]+1; j++) {
-           printf(" %2d",((int*)data_b)[i+ldb*j]);
-         }
-         printf("\n");
-       }
       if (longidx) {
         if (type == C_INT) {
-          printf("p[%d] Calling MATMAT_MULTIPLY for blocks %d,%d\n",me,n,l);
           SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(int,int64_t);
         } else if (type == C_LONG) {
           SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(long,int64_t);

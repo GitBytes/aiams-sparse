@@ -3829,3 +3829,12 @@ int NGA_Sprs_array_activate_ReLU64(int s_a, void *bias, int64_t **categories,
   return (int)wnga_sprs_array_activate_relu(sa, bias, tcategories,
       tfeatures);
 }
+
+void NGA_Sprs_array_sampled_multiply(int g_a, int g_b, int s_c)
+{
+  /* Switch order of multiply and set transpose flag for C-interface */
+  Integer ga = (Integer)g_a;
+  Integer gb = (Integer)g_b;
+  Integer sc = (Integer)s_c;
+  wnga_sprs_array_sampled_multiply(gb, ga, sc, 1);
+}

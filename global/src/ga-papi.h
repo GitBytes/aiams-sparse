@@ -422,4 +422,6 @@ extern Integer pnga_sprs_array_sprsdns_multiply(Integer s_a, Integer g_b,
     Integer trans);
 extern Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b,
     Integer trans);
+extern void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
+    Integer trans);
 #endif /* PAPI_H_ */

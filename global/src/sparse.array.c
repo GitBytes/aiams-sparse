@@ -5354,7 +5354,7 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
   } else {
     longidx = 0;
   }
-  elemsize = GA[hdl_a].size;
+  elemsize = GA[hdl_a].elemsize;
   idim = SPA[hdl_c].idim;
   jdim = SPA[hdl_c].jdim;
 

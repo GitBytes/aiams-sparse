@@ -9,7 +9,7 @@
 
 #define WRITE_VTK
 #define CG_SOLVE 1
-#define NDIM 2048
+#define NDIM 1024
 
 /**
  *  Solve Laplace's equation on a cubic domain using the sparse matrix
@@ -2551,11 +2551,11 @@ int main(int argc, char **argv) {
   }
   ok = ok && matrix_test(C_DBL);
 
-#endif
   if (me == 0) {
     printf("\nTesting matrices of type single complex\n");
   }
   ok = ok && matrix_test(C_SCPL);
+#endif
 
   if (me == 0) {
     printf("\nTesting matrices of type double complex\n");

@@ -5372,6 +5372,8 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     tld[1] = nprocs;
     pnga_get(SPA[hdl_c].g_blk,tlo,thi,column_info,tld);
   }
+  /* initalize all data in C to zero */
+  pnga_zero(SPA[hdl_c].g_data);
   /* loop over blocks in row that contain data and then loop over block pairs. */
   for (iblock=0; iblock<SPA[hdl_c].nblocks; iblock++) {
     Integer ilo_c, ihi_c, jlo_c, jhi_c;
@@ -5384,66 +5386,6 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     pnga_sprs_array_column_distribution(s_c,n,&jlo_c,&jhi_c);
     /* get pointers to data in C */
     pnga_sprs_array_access_col_block(s_c,n,&iptr,&jptr,&data_c);
-    /* loop over data in C and set all values to zero */
-#define REAL_SET_ZERO_M(_type,_idx,_vptr)              \
-      {                                                \
-        ((_type*)_vptr)[_idx] = (_type)0;              \
-      }
-#define COMPLEX_SET_ZERO_M(_type,_idx,_vptr)           \
-      {                                                \
-        ((_type*)_vptr)[2*_idx] = (_type)0;            \
-        ((_type*)_vptr)[2*_idx+1] = (_type)0;          \
-      }
-    for (i=ilo_c; i<=ihi_c; i++) {
-      if (longidx) {
-        Integer nelems;
-        lidx_c = (int64_t*)iptr;
-        ljdx_c = (int64_t*)jptr;
-        ncol = lidx_c[i+1-ilo_c]-lidx_c[i-ilo_c];
-        /* loop over elements in row */
-        for (j=0; j<ncol; j++) {
-          if (type == C_INT) {
-            REAL_SET_ZERO_M(int,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_LONG) {
-            REAL_SET_ZERO_M(long,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_LONGLONG) {
-            REAL_SET_ZERO_M(long long,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_FLOAT) {
-            REAL_SET_ZERO_M(float,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_DBL) {
-            REAL_SET_ZERO_M(double,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_SCPL) {
-            COMPLEX_SET_ZERO_M(float,lidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_DCPL) {
-            COMPLEX_SET_ZERO_M(double,lidx_c[i-ilo_c]+j,data_c);
-          }
-        }
-      } else {
-        sidx_c = (int*)iptr;
-        sjdx_c = (int*)jptr;
-        ncol = sidx_c[i+1-ilo_c]-sidx_c[i-ilo_c];
-        /* loop over elements in row */
-        for (j=0; j<ncol; j++) {
-          if (type == C_INT) {
-            REAL_SET_ZERO_M(int,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_LONG) {
-            REAL_SET_ZERO_M(long,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_LONGLONG) {
-            REAL_SET_ZERO_M(long long,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_FLOAT) {
-            REAL_SET_ZERO_M(float,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_DBL) {
-            REAL_SET_ZERO_M(double,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_SCPL) {
-            COMPLEX_SET_ZERO_M(float,sidx_c[i-ilo_c]+j,data_c);
-          } else if (type == C_DCPL) {
-            COMPLEX_SET_ZERO_M(double,sidx_c[i-ilo_c]+j,data_c);
-          }
-        }
-      }
-    }
-#undef REAL_SET_ZERO_M
-#undef COMPLEX_SET_ZERO_M
     for (l=0; l<nprocs; l++) { /* loop over block pairs */
       Integer alo[2], ahi[2], blo[2], bhi[2], lda, ldb;
       void *data_a, *data_b;

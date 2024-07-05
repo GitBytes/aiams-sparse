@@ -3593,6 +3593,18 @@ int NGA_Sprs_array_create64(int64_t idim, int64_t jdim, int type)
   return (int)wnga_sprs_array_create(i,j,type,sizeof(int64_t));
 }
 
+int NGA_Sprs_array_create_from_dense(int g_a)
+{
+  Integer ga = (Integer)g_a;
+  return (int)wnga_sprs_array_create_from_dense(ga,sizeof(int),1);
+}
+
+int NGA_Sprs_array_create_from_dense64(int g_a)
+{
+  Integer ga = (Integer)g_a;
+  return (int)wnga_sprs_array_create_from_dense(ga,sizeof(int64_t),1);
+}
+
 void NGA_Sprs_array_add_element(int s_a, int idx, int jdx, void *val)
 {
   Integer sa = (Integer)s_a;

@@ -3161,6 +3161,7 @@ Integer pnga_sprs_array_matmat_multiply(Integer s_a, Integer s_b)
   }
 
 /**
+ * Apply activation function to sparse array
  * @param s_a sparse array handle
  * @param bias constant value added to non-zero elements
  * @param categories array containing indices of features from input that are
@@ -3781,6 +3782,154 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
   return ret;
 }
 #undef SPRS_REAL_ACTIVATE_M
+
+#define SPRS_REAL_FILTER_M(_type,_idx_type,_vptr)           \
+  {                                                         \
+    _type *_ptr = (_type*)_vptr;                            \
+    _type _val;                                             \
+    _idx_type _ii, _jj, _ld;                                \
+    Integer _idx, _jdx;                                     \
+    _ld = (_idx_type)(hi[0]-lo[0]+1);                       \
+    for (j=lo[1]; j<=hi[1]; j++) {                          \
+      _jj = (_idx_type)(j-lo[1]);                           \
+      for (i=lo[0]; i<=hi[0]; i++) {                        \
+        _ii = (_idx_type)(i-lo[0]);                         \
+        _val = _ptr[_ii+_jj*_ld];                           \
+        if (_val != (_type)0 || i==j) {                     \
+          if (trans) {                                      \
+            _idx = (Integer)j;                              \
+            _jdx =(Integer) i;                              \
+          } else {                                          \
+            _idx = (Integer)i;                              \
+            _jdx = (Integer)j;                              \
+          }                                                 \
+          _idx--;                                           \
+          _jdx--;                                           \
+          pnga_sprs_array_add_element(s_a,_idx,_jdx,&_val); \
+        }                                                   \
+      }                                                     \
+    }                                                       \
+  }
+
+#define SPRS_COMPLEX_FILTER_M(_type,_idx_type,_vptr)        \
+  {                                                         \
+    _type *_ptr = (_type*)_vptr;                            \
+    _type _val[2];                                          \
+    _idx_type _ii, _jj, _ld;                                \
+    Integer _idx, _jdx;                                     \
+    _ld = (_idx_type)(hi[0]-lo[0]+1);                       \
+    for (j=lo[1]; j<=hi[1]; j++) {                          \
+      _jj = (_idx_type)(j-lo[1]);                           \
+      for (i=lo[0]; i<=hi[0]; i++) {                        \
+        _ii = (_idx_type)(i-lo[0]);                         \
+        _val[0] = _ptr[2*(_ii+_jj*_ld)];                    \
+        _val[1] = _ptr[2*(_ii+_jj*_ld)+1];                  \
+        if (_val[0] != (_type)0 || _val[1] != (_type)0      \
+            || i==j) {                                      \
+          if (trans) {                                      \
+            _idx = (Integer)j;                              \
+            _jdx =(Integer) i;                              \
+          } else {                                          \
+            _idx = (Integer)i;                              \
+            _jdx = (Integer)j;                              \
+          }                                                 \
+          _idx--;                                           \
+          _jdx--;                                           \
+          pnga_sprs_array_add_element(s_a,_idx,_jdx,_val);  \
+        }                                                   \
+      }                                                     \
+    }                                                       \
+  }
+
+/**
+ * Create sparse array from dense array
+ * @param g_a sparse array handle
+ * @param size of indices in sparse array
+ * @param trans flag used for C-interface
+ * @return handle of sparse array
+ */
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak wnga_sprs_array_create_from_dense = pnga_sprs_array_create_from_dense
+#endif
+Integer pnga_sprs_array_create_from_dense(Integer g_a, Integer idx_size,
+    Integer trans)
+{
+  Integer handle = g_a + GA_OFFSET, s_a;
+  Integer i, j, idx, jdx, lo[2], hi[2], ld;
+  Integer idim, jdim;
+  int grp = GA[handle].p_handle;
+  int me = (int)pnga_pgroup_nodeid(grp);
+  void *vptr;
+  int type = GA[handle].type;
+
+  /* Check dimension */
+  if (GA[handle].ndim != 2) {
+    pnga_error("(ga_sprs_array_create_from_dense) global array"
+        " must be of dimension 2",0);
+  }
+  if (trans) {
+    idim = (Integer)GA[handle].dims[1];
+    jdim = (Integer)GA[handle].dims[0];
+  } else {
+    idim = (Integer)GA[handle].dims[0];
+    jdim = (Integer)GA[handle].dims[1];
+  }
+
+  /* create sparse array */
+  s_a = pnga_sprs_array_create(idim, jdim, type, idx_size);
+  /* find bounding indices of locally owned block from global array */
+  pnga_distribution(g_a,me,lo,hi);
+  /* get pointer to locally owned block */
+  pnga_access_ptr(g_a, lo, hi, &vptr, &ld);
+  /* add all non-zero entries from g_a to s_a. Add diagonal elements
+   * to s_a even if they are zero */
+  if (idx_size == 4) {
+    if (type == C_INT) {
+      SPRS_REAL_FILTER_M(int,int,vptr);
+    } else if (type == C_LONG) {
+      SPRS_REAL_FILTER_M(long,int,vptr);
+    } else if (type == C_LONGLONG) {
+      SPRS_REAL_FILTER_M(long long,int,vptr);
+    } else if (type == C_FLOAT) {
+      SPRS_REAL_FILTER_M(float,int,vptr);
+    } else if (type == C_DBL) {
+      SPRS_REAL_FILTER_M(double,int,vptr);
+    } else if (type == C_SCPL) {
+      SPRS_COMPLEX_FILTER_M(float,int,vptr);
+    } else if (type == C_DCPL) {
+      SPRS_COMPLEX_FILTER_M(double,int,vptr);
+    } else {
+      pnga_error("(ga_sprs_array_create_from_dense) Unknown datatype"
+          " encountered",type);
+    }
+  } else {
+    if (type == C_INT) {
+      SPRS_REAL_FILTER_M(int,int64_t,vptr);
+    } else if (type == C_LONG) {
+      SPRS_REAL_FILTER_M(long,int64_t,vptr);
+    } else if (type == C_LONGLONG) {
+      SPRS_REAL_FILTER_M(long long,int64_t,vptr);
+    } else if (type == C_FLOAT) {
+      SPRS_REAL_FILTER_M(float,int64_t,vptr);
+    } else if (type == C_DBL) {
+      SPRS_REAL_FILTER_M(double,int64_t,vptr);
+    } else if (type == C_SCPL) {
+      SPRS_COMPLEX_FILTER_M(float,int64_t,vptr);
+    } else if (type == C_DCPL) {
+      SPRS_COMPLEX_FILTER_M(double,int64_t,vptr);
+    } else {
+      pnga_error("(ga_sprs_array_create_from_dense) Unknown datatype"
+          " encountered",type);
+    }
+  }
+  if (!pnga_sprs_array_assemble(s_a)) {
+    pnga_error("(ga_sprs_array_create_from_dense) failed to create"
+        " sparse array from dense array",0);
+  }
+  return s_a;
+}
+#undef SPRS_REAL_FILTER_M
+#undef SPRS_COMPLEX_FILTER_M
 
 #define REAL_SPRSDNS_MULTIPLY_M(_type,_ilo_a,_ihi_a,_jlo_a,_jhi_a,   \
     _lo_b,_hi_b,_iptr_a,_jptr_a,_ptr_a,_ptr_b,_ptr_c,_ld_c)          \
@@ -5298,8 +5447,8 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
   Integer idim, jdim;
   Integer i, j, k, l, m, n;
   Integer iblock;
-  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_a].grp);
-  Integer me = pnga_pgroup_nodeid(SPA[hdl_a].grp);
+  Integer nprocs = pnga_pgroup_nnodes(SPA[hdl_c].grp);
+  Integer me = pnga_pgroup_nodeid(SPA[hdl_c].grp);
   Integer longidx;
   Integer type;
   Integer ncol;
@@ -5478,6 +5627,7 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     }
   }
   free(column_info);
+  pnga_pgroup_sync(SPA[hdl_c].grp);
 }
 #undef SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M
 #undef SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M

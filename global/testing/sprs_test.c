@@ -2322,7 +2322,6 @@ int matrix_test(int type)
   }
   if (!ok) all_ok = 0;
 
-#if 1
   /* Create two dense matrices with mostly non-zero values */
   setup_cdense_matrix(&g_a, &a, dim, type);
   setup_cdense_matrix(&g_b, &b, dim, type);
@@ -2499,7 +2498,137 @@ int matrix_test(int type)
     }
   }
   if (!ok) all_ok = 0;
-#endif
+
+  /* create an ordinary global array with sparse non-zeros */
+  setup_dense_matrix(&g_a, &a, dim, type);
+  /* copy dense matrix g_a to sparse matrix s_a */
+  tbeg = GA_Wtime();
+  s_a = NGA_Sprs_array_create_from_dense64(g_a);
+  time = GA_Wtime()-tbeg;
+  /* check values in sparse array */
+  nz_map = (int*)malloc(dim*dim*sizeof(int));
+  for (i=0; i<dim*dim; i++) nz_map[i] = 0;
+  ab = (int*)malloc(dim*dim*sizeof(int));
+  for (i=0; i<dim*dim; i++) ab[i] = 0;
+  ok = 1;
+  NGA_Sprs_array_row_distribution64(s_a, me, &ilo, &ihi);
+  /* loop over column blocks */
+  ld = 0;
+  for (iproc = 0; iproc<nprocs; iproc++) {
+    int64_t nrows = ihi-ilo+1;
+    /* column block corresponding to iproc has data. Get pointers
+     * to index and data arrays */
+    NGA_Sprs_array_access_col_block64(s_a, iproc, &idx, &jdx, &ptr);
+    if (idx != NULL) {
+      for (i=0; i<nrows; i++) {
+        int64_t nvals = idx[i+1]-idx[i];
+        for (j=0; j<nvals; j++) {
+          void *tptr = a;
+          ld++;
+          nz_map[(i+ilo)*dim+jdx[idx[i]+j]] = 1;
+          if (type == C_INT) {
+            ab[(i+ilo)*dim+jdx[idx[i]+j]] = ((int*)ptr)[idx[i]+j];
+            if (((int*)ptr)[idx[i]+j] != ((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %d actual: %d\n",me,
+                    i+ilo,jdx[idx[i]+j],((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((int*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_LONG) {
+            if (((long*)ptr)[idx[i]+j] != ((long*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                    i+ilo,jdx[idx[i]+j],((long*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((long*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_LONGLONG) {
+            if (((long long*)ptr)[idx[i]+j] 
+                != ((long long*)tptr)[(i+ilo)*dim + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                    i+ilo,jdx[idx[i]+j],(long)((long long*)tptr)[(i+ilo)*dim
+                    +jdx[idx[i]+j]],
+                    (long)((long long*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_FLOAT) {
+            if (((float*)ptr)[idx[i]+j] != ((float*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                    i+ilo,jdx[idx[i]+j],((float*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((float*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_DBL) {
+            if (((double*)ptr)[idx[i]+j] != ((double*)tptr)[(i+ilo)*dim
+                + jdx[idx[i]+j]]) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                    i+ilo,jdx[idx[i]+j],((double*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                    ((double*)ptr)[idx[i]+j]);
+              }
+              ok = 0;
+            }
+          } else if (type == C_SCPL) {
+            float rval = ((float*)ptr)[2*(idx[i]+j)];
+            float ival = ((float*)ptr)[2*(idx[i]+j)+1];
+            float ra = ((float*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])];
+            float ia = ((float*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])+1];
+            if (rval != ra || ival != ia) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: (%f,%f) actual: (%f,%f)\n",me,
+                    i+ilo,jdx[idx[i]+j],ra,ia,rval,ival);
+              }
+              ok = 0;
+            }
+          } else if (type == C_DCPL) {
+            double rval = ((double*)ptr)[2*(idx[i]+j)];
+            double ival = ((double*)ptr)[2*(idx[i]+j)+1];
+            double ra = ((double*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])];
+            double ia = ((double*)tptr)[2*((i+ilo)*dim + jdx[idx[i]+j])+1];
+            if (rval != ra || ival != ia) {
+              if (ok) {
+                printf("p[%d] [%ld,%ld] expected: (%f,%f) actual: (%f,%f)\n",me,
+                    i+ilo,jdx[idx[i]+j],ra,ia,rval,ival);
+              }
+              ok = 0;
+            }
+          }
+        }
+      }
+    }
+  }
+  /* Only do non-zero check for integers */
+  if (type == C_INT) {
+    for (i=0; i<dim*dim; i++) {
+      if (((int*)ab)[i] != 0 && nz_map[i] == 0) {
+        ok = 0;
+      }
+    }
+  }
+  free(ab);
+  free(nz_map);
+  GA_Igop(&ok,1,op);
+  GA_Dgop(&time,1,plus);
+  time /= (double)nprocs;
+  if (me == 0) {
+    if (ok) {
+      printf("    **Create from dense array operation PASSES**\n");
+      printf("    Time for create from dense array operation: %16.8f\n",time);
+    } else {
+      printf("    **Sparse create from dense array operation FAILS**\n");
+    }
+  }
+  if (!ok) all_ok = 0;
+
   return all_ok;
 }
 

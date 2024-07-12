@@ -3211,54 +3211,8 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       if (vptr != NULL) {
         if (SPA[handle].type == C_FLOAT) {
           SPRS_REAL_ACTIVATE_M(float,iptr,jptr,vptr,idx,jdx,vals);
-#if 0
-  {                           
-    float *ptr = (float*)vptr; 
-    float x, val;      
-    for (i=ilo; i<=ihi; i++) {                           
-      Integer ncols = iptr[i+1-ilo]-iptr[i-ilo];       
-      for (j=0; j<ncols; j++) {                          
-        ptr[iptr[i-ilo]+j] += *((float*)bias);         
-        val = ptr[iptr[i-ilo]+j];                      
-        x = val<0.0?0.0:val>32.0?32.0:val;               
-        if (x>0.0) {                                     
-          idx[total_vals] = i;                          
-          jdx[total_vals] = jptr[iptr[i-ilo]+j];      
-          ((float*)vals)[total_vals] = x;               
-//          printf("p[%d] idx: %d jdx: %d val[%d]: %f\n",pnga_nodeid(),
-//              idx[total_vals],jdx[total_vals],
-//              (int)total_vals,((float*)vals)[total_vals]);
-          total_vals++;                                  
-        }                                                
-      }                                                  
-    }                                                    
-  }
-#endif
         } else if (SPA[handle].type == C_DBL) {
           SPRS_REAL_ACTIVATE_M(double,iptr,jptr,vptr,idx,jdx,vals);
-#if 0
-  {                           
-    double *ptr = (double*)vptr; 
-    double x, val;      
-    for (i=ilo; i<=ihi; i++) {                           
-      Integer ncols = iptr[i+1-ilo]-iptr[i-ilo];       
-      for (j=0; j<ncols; j++) {                          
-        ptr[iptr[i-ilo]+j] += *((double*)bias);         
-        val = ptr[iptr[i-ilo]+j];                      
-        x = val<0.0?0.0:val>32.0?32.0:val;               
-        if (x>0.0) {                                     
-          idx[total_vals] = i;                          
-          jdx[total_vals] = jptr[iptr[i-ilo]+j];      
-          ((double*)vals)[total_vals] = x;               
-//          printf("p[%d] idx: %d jdx: %d val[%d]: %f\n",pnga_nodeid(),
-//              idx[total_vals],jdx[total_vals],
-//              (int)total_vals,((double*)vals)[total_vals]);
-          total_vals++;                                  
-        }                                                
-      }                                                  
-    }                                                    
-  }
-#endif
         }
       }
     } else {
@@ -3266,54 +3220,8 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
       if (vptr != NULL) {
         if (SPA[handle].type == C_FLOAT) {
           SPRS_REAL_ACTIVATE_M(float,ilptr,jlptr,vptr,idx,jdx,vals);
-#if 0
-  {                                 
-    float *ptr = (float*)vptr; 
-    float x, val;      
-    for (i=ilo; i<=ihi; i++) {                           
-      Integer ncols = ilptr[i+1-ilo]-ilptr[i-ilo];       
-      for (j=0; j<ncols; j++) {                          
-        ptr[ilptr[i-ilo]+j] += *((float*)bias);         
-        val = ptr[ilptr[i-ilo]+j];                      
-        x = val<0.0?0.0:val>32.0?32.0:val;               
-        if (x>0.0) {                                     
-          idx[total_vals] = i;                          
-          jdx[total_vals] = jlptr[ilptr[i-ilo]+j];      
-          ((float*)vals)[total_vals] = x;               
-//          printf("p[%d] idx: %d jdx: %d val[%d]: %f\n",pnga_nodeid(),
-//              idx[total_vals],jdx[total_vals],
-//              (int)total_vals,((float*)vals)[total_vals]);
-          total_vals++;                                  
-        }                                                
-      }                                                  
-    }                                                    
-  }
-#endif
         } else if (SPA[handle].type == C_DBL) {
           SPRS_REAL_ACTIVATE_M(double,ilptr,jlptr,vptr,idx,jdx,vals);
-#if 0
-  {                                 
-    double *ptr = (double*)vptr; 
-    double x, val;      
-    for (i=ilo; i<=ihi; i++) {                           
-      Integer ncols = ilptr[i+1-ilo]-ilptr[i-ilo];       
-      for (j=0; j<ncols; j++) {                          
-        ptr[ilptr[i-ilo]+j] += *((double*)bias);         
-        val = ptr[ilptr[i-ilo]+j];                      
-        x = val<0.0?0.0:val>32.0?32.0:val;               
-        if (x>0.0) {                                     
-          idx[total_vals] = i;                          
-          jdx[total_vals] = jlptr[ilptr[i-ilo]+j];      
-          ((double*)vals)[total_vals] = x;               
-//          printf("p[%d] idx: %d jdx: %d val[%d]: %f\n",pnga_nodeid(),
-//              idx[total_vals],jdx[total_vals],
-//              (int)total_vals,((double*)vals)[total_vals]);
-          total_vals++;                                  
-        }                                                
-      }                                                  
-    }                                                    
-  }
-#endif
         }
       }
     }
@@ -3552,94 +3460,109 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     pnga_set_irreg_distr(SPA[handle].g_i,map,&nproc);
     if (!pnga_allocate(SPA[handle].g_i)) return 0;
     pnga_distribution(SPA[handle].g_i,me,&lo,&hi);
-    if (longidx) {
-      pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&ildx,&ld);
+    if (lo <= hi) {
+      if (longidx) {
+        pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&ildx,&ld);
+      } else {
+        pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&isdx,&ld);
+      }
     } else {
-      pnga_access_ptr(SPA[handle].g_i,&lo,&hi,&isdx,&ld);
+      ildx = NULL;
+      isdx = NULL;
     }
     pnga_distribution(SPA[handle].g_j,me,&lo,&hi);
-    if (longidx) {
-      jldx = NULL;
-      pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jldx,&ld);
+    if (lo <= hi) {
+      if (longidx) {
+        jldx = NULL;
+        pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jldx,&ld);
+      } else {
+        pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jsdx,&ld);
+      }
     } else {
-      pnga_access_ptr(SPA[handle].g_j,&lo,&hi,&jsdx,&ld);
+      jldx = NULL;
+      jsdx = NULL;
     }
     free(vals);
-    pnga_access_ptr(SPA[handle].g_data,&lo,&hi,&vals,&ld);
-    /* Bin up elements by row index for each column block */
-    count = (Integer*)malloc(nrows*sizeof(Integer));
-    top = (Integer*)malloc(nrows*sizeof(Integer));
-    ncnt = 0;
-    icnt = 0;
-    jcnt = 0;
-    row_nnz = (Integer*)malloc(nrows*sizeof(Integer));
-    for (i=0; i<nrows; i++) row_nnz[i] = 0;
-    for (i=0; i<SPA[handle].nblocks; i++) {
-      char *vptr = vals+ncnt*SPA[handle].size;
-      Integer *ibuf = SPA[handle].idx + ncnt;
-      Integer *jbuf = SPA[handle].jdx + ncnt;
-      for (j=0; j<nrows; j++) {
-        top[j] = -1;
-        count[j] = 0;
-      }
-      for (j=0; j<SPA[handle].blksize[i]; j++) {
-        /* ibuf and ilo are zero based */
-        irow = ibuf[j]-SPA[handle].ilo;
-        if (irow < 0 || irow >= nrows) {
-          printf("p[%ld] (activate_relu) irow: %ld idx: %ld ilo: %ld"
-              " nrows: %ld out of bounds\n",me,irow,ibuf[j],SPA[handle].ilo,nrows);
-        }
-        list[j] = top[irow];
-        top[irow] = j;
-        count[irow]++;
-      }
-      /* copy elements back into  global arrays after sorting by row index.
-       * Offset values in g_i are relative to the start of the column block.
-       */
+    if (lo <= hi) {
+      pnga_access_ptr(SPA[handle].g_data,&lo,&hi,&vals,&ld);
+      /* Bin up elements by row index for each column block */
+      count = (Integer*)malloc(nrows*sizeof(Integer));
+      top = (Integer*)malloc(nrows*sizeof(Integer));
+      ncnt = 0;
       icnt = 0;
-      char *vbuf = (char*)SPA[handle].val+ncnt*SPA[handle].size;
-      if (longidx) {
+      jcnt = 0;
+      row_nnz = (Integer*)malloc(nrows*sizeof(Integer));
+      for (i=0; i<nrows; i++) row_nnz[i] = 0;
+      for (i=0; i<SPA[handle].nblocks; i++) {
+        char *vptr = vals+ncnt*SPA[handle].size;
+        Integer *ibuf = SPA[handle].idx + ncnt;
+        Integer *jbuf = SPA[handle].jdx + ncnt;
         for (j=0; j<nrows; j++) {
-          irow = top[j];
-          (ildx+i*(nrows+1))[j] = (int64_t)icnt;
-          while (irow >= 0) {
-            jldx[jcnt] = (int64_t)jbuf[irow];
-            memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
-//            printf("p[%d] SORT i: %d j: %d val: %f icnt: %d jcnt: %d\n",
-//                pnga_nodeid(),irow+ilo,jldx[jcnt],((float*)vptr)[icnt],
-//                (int)icnt,(int)jcnt);
-            irow = list[irow];
-            icnt++;
-            jcnt++;
-            row_nnz[j]++;
-          }
+          top[j] = -1;
+          count[j] = 0;
         }
-        if (icnt > 0) (ildx+i*(nrows+1))[nrows] = (int64_t)icnt;
-      } else {
-        for (j=0; j<nrows; j++) {
-          irow = top[j];
-          (isdx+i*(nrows+1))[j] = (int)icnt;
-          while (irow >= 0) {
-            jsdx[jcnt] = (int)jbuf[irow];
-            memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
-            irow = list[irow];
-            icnt++;
-            jcnt++;
-            row_nnz[j]++;
+        for (j=0; j<SPA[handle].blksize[i]; j++) {
+          /* ibuf and ilo are zero based */
+          irow = ibuf[j]-SPA[handle].ilo;
+          if (irow < 0 || irow >= nrows) {
+            printf("p[%ld] (activate_relu) irow: %ld idx: %ld ilo: %ld"
+                " nrows: %ld out of bounds\n",me,irow,ibuf[j],SPA[handle].ilo,nrows);
           }
+          list[j] = top[irow];
+          top[irow] = j;
+          count[irow]++;
         }
-        if (icnt > 0) (isdx+i*(nrows+1))[nrows] = (int)icnt;
+        /* copy elements back into  global arrays after sorting by row index.
+         * Offset values in g_i are relative to the start of the column block.
+         */
+        icnt = 0;
+        char *vbuf = (char*)SPA[handle].val+ncnt*SPA[handle].size;
+        if (longidx) {
+          for (j=0; j<nrows; j++) {
+            irow = top[j];
+            (ildx+i*(nrows+1))[j] = (int64_t)icnt;
+            while (irow >= 0) {
+              jldx[jcnt] = (int64_t)jbuf[irow];
+              memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
+              //            printf("p[%d] SORT i: %d j: %d val: %f icnt: %d jcnt: %d\n",
+              //                pnga_nodeid(),irow+ilo,jldx[jcnt],((float*)vptr)[icnt],
+              //                (int)icnt,(int)jcnt);
+              irow = list[irow];
+              icnt++;
+              jcnt++;
+              row_nnz[j]++;
+            }
+          }
+          if (icnt > 0) (ildx+i*(nrows+1))[nrows] = (int64_t)icnt;
+        } else {
+          for (j=0; j<nrows; j++) {
+            irow = top[j];
+            (isdx+i*(nrows+1))[j] = (int)icnt;
+            while (irow >= 0) {
+              jsdx[jcnt] = (int)jbuf[irow];
+              memcpy((vptr+icnt*elemsize),(vbuf+irow*elemsize),(size_t)elemsize);
+              irow = list[irow];
+              icnt++;
+              jcnt++;
+              row_nnz[j]++;
+            }
+          }
+          if (icnt > 0) (isdx+i*(nrows+1))[nrows] = (int)icnt;
+        }
+        SPA[handle].offset[i] = ncnt;
+        ncnt += SPA[handle].blksize[i];
       }
-      SPA[handle].offset[i] = ncnt;
-      ncnt += SPA[handle].blksize[i];
+      /* Find maximum number of non-zeros per row on this processors */
+      max_nnz = 0;
+      for (i=0; i<nrows; i++) {
+        if (max_nnz < (int64_t)row_nnz[i]) max_nnz = (int64_t)row_nnz[i];
+      }
+      if (row_nnz != NULL) free(row_nnz);
+    } else {
+      count = NULL;
+      top = NULL;
+      row_nnz = NULL;
     }
-
-    /* Find maximum number of non-zeros per row on this processors */
-    max_nnz = 0;
-    for (i=0; i<nrows; i++) {
-      if (max_nnz < (int64_t)row_nnz[i]) max_nnz = (int64_t)row_nnz[i];
-    }
-    free(row_nnz);
     pnga_pgroup_gop(SPA[handle].grp,C_LONG,&max_nnz,1,"max");
     SPA[handle].max_nnz = (Integer)max_nnz;
     free(SPA[handle].val);
@@ -3648,46 +3571,6 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     SPA[handle].val = NULL;
     SPA[handle].idx = NULL;
     SPA[handle].jdx = NULL;
-#if 0
-    if (longidx) {
-      printf("p[%d] IDX:",pnga_nodeid());
-      for (i=0; i<SPA[handle].nblocks*(nrows+1); i++) {
-        printf(" %ld",ildx[i]);
-      }
-      printf("\n");
-      printf("p[%d] JDX:",pnga_nodeid());
-      for (i=0; i<ncnt; i++) {
-        printf(" %ld",jldx[i]);
-      }
-      printf("\n");
-    } else {
-      printf("p[%d] IDX:",pnga_nodeid());
-      for (i=0; i<SPA[handle].nblocks*(nrows+1); i++) {
-        printf(" %d",isdx[i]);
-      }
-      printf("\n");
-      printf("p[%d] JDX:",pnga_nodeid());
-      for (i=0; i<ncnt; i++) {
-        printf(" %d",jsdx[i]);
-      }
-      printf("\n");
-    }
-    printf("p[%d] VAL:",pnga_nodeid());
-    for (i=0; i<ncnt; i++) {
-      printf(" %f",((float*)vals)[i]);
-    }
-    printf("\n");
-    printf("p[%d] OFFSET:",pnga_nodeid());
-    for (i=0; i<SPA[handle].nblocks; i++) {
-      printf(" %ld",SPA[handle].offset[i]);
-    }
-    printf("\n");
-    printf("p[%d] BLKSIZE:",pnga_nodeid());
-    for (i=0; i<SPA[handle].nblocks; i++) {
-      printf(" %ld",SPA[handle].blksize[i]);
-    }
-    printf("\n");
-#endif
     /* set up g_blk */
     for (i=0; i<nproc; i++) {
       Integer jbot, jtop;
@@ -3773,8 +3656,8 @@ logical pnga_sprs_array_activate_relu(Integer s_a, void *bias, void **categories
     free(list);
     free(row_info);
     free(offset);
-    free(count);
-    free(top);
+    if (count != NULL) free(count);
+    if (top != NULL) free(top);
   }
   /* Clean up utility arrays */
   free(idx);

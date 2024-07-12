@@ -3339,9 +3339,9 @@ void gai_gatscat_new(int op, Integer g_a, void* v, void *subscript,
     }
 
     if (!GA_prealloc_gatscat) {
-      header =(Integer *)ga_malloc(nprocs, MT_F_INT, "ga_gat_header");
-      list =(Integer *)ga_malloc(nv, MT_F_INT, "ga_gat_list");
-      nelems =(Integer *)ga_malloc(nprocs, MT_F_INT, "ga_gat_nelems");
+      header =(Integer *)malloc(nprocs*sizeof(Integer));
+      list =(Integer *)malloc(nv*sizeof(Integer));
+      nelems =(Integer *)malloc(nprocs*sizeof(Integer));
     } else {
       if (GA_prealloc_gatscat < nv)
         pnga_error("Gather/scatter vector exceeds allocation length ",
@@ -3512,9 +3512,9 @@ void gai_gatscat_new(int op, Integer g_a, void* v, void *subscript,
     }
     free(buf);
     if (!GA_prealloc_gatscat) {
-      ga_free(nelems);
-      ga_free(list);
-      ga_free(header);
+      free(nelems);
+      free(list);
+      free(header);
     }
 
 }

@@ -40,6 +40,8 @@ double timebalance = 0.0;
 double timekernel = 0.0;
 double timecopy = 0.0;
 
+#define USE_SPMM
+
 INDPREC *numbatch;
 INDPREC *batchdispl;
 
@@ -49,10 +51,38 @@ FEATPREC ReLU(FEATPREC x){
     return x<0.0?0.0:(x>32.0?32.0:x);
  };
 
+#ifdef USE_SPMM
+/* Apply ReLU function to a standard global array */
+void Dense_ReLU(int g_a, void *bias)
+{
+  void *ptr;
+  FEATPREC *data;
+  int lo[2], hi[2], ld;
+  int me = GA_Nodeid();
+  FEATPREC lbias = *static_cast<FEATPREC*>(bias);
+  FEATPREC value;
+  NGA_Distribution(g_a,me,lo,hi);
+  NGA_Access(g_a,lo,hi,&ptr,&ld);
+  data = static_cast<FEATPREC*>(ptr);
+
+  int i, j, idim, jdim;
+  idim = hi[0]-lo[0]+1;
+  jdim = hi[1]-lo[1]+1;
+  for (i=0; i<idim; i++) {
+    for (j=0; j<jdim; j++) {
+      value = data[i*ld+j];
+      value += lbias;
+      data[i*ld+j] = value<0.0?0.0:value>32.0?32.0:value;
+    }
+  }
+  NGA_Release(g_a,lo,hi);
+}
+#endif
+
 double kernel_spmm(INDPREC l) {
 
   int tmp_s;
-  if (l>0) NGA_Sprs_array_destroy(nextfeat_s);
+//  if (l>0) NGA_Sprs_array_destroy(nextfeat_s);
 
   double t0 = GA_Wtime();
    // multiply weight matrix by feature matrix, apply constant bias and then
@@ -60,20 +90,39 @@ double kernel_spmm(INDPREC l) {
    if (GA_Nodeid() == 0) {
      std::cout << " Starting SPMM operation"<<std::endl;
    }
+   double tbeg = GA_Wtime();
+#ifdef USE_SPMM
+   int tmps;
+   nextfeat_s = NGA_Sprs_array_sprsdns_multiply(weight_matrices[l],currfeat_s);
+#else
    nextfeat_s = NGA_Sprs_array_matmat_multiply(weight_matrices[l],currfeat_s);
+#endif
+   double t_mult = GA_Wtime()-tbeg;
    void *tbias = static_cast<void*>(&bias);
    if (GA_Nodeid() == 0) {
      std::cout << " Completed SPMM operation. Starting activate ReLU"<<std::endl;
    }
+   tbeg = GA_Wtime();
+#ifdef USE_SPMM
+   Dense_ReLU(nextfeat_s, tbias);
+#else
    NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
+#endif
+   double t_activate = GA_Wtime()-tbeg;
    // Need to do something with categories
    if (GA_Nodeid() == 0) {
      std::cout << " Completed activate ReLU"<<std::endl;
+     printf(" Multiply: %16.8f Activate: %16.8f\n",t_mult,t_activate);
    }
 
-    tmp_s = currfeat_s;
+//    tmp_s = currfeat_s;
+#ifdef USE_SPMM
+    GA_Destroy(currfeat_s);
+#else
+    NGA_Sprs_array_destroy(currfeat_s);
+#endif
     currfeat_s = nextfeat_s;
-    nextfeat_s = tmp_s;
+//    nextfeat_s = tmp_s;
     double t1 = GA_Wtime();
     return double(t1-t0);
 }
@@ -195,11 +244,14 @@ int main(int argc, char* argv[]) {
       }
       ofile.close();
     }
-
     for (int l=0; l<layer; l++) {
       NGA_Sprs_array_destroy(weight_matrices[l]);
     }
+#ifdef USE_SPMM
+    GA_Destroy(currfeat_s);
+#else
     NGA_Sprs_array_destroy(currfeat_s);
+#endif
     delete [] weight_matrices;
     GA_Terminate();
     MPI_Finalize();
@@ -322,13 +374,34 @@ void readinput(){
     fread(col,sizeof(INDPREC),input,inputf);
     fread(val,sizeof(VALPREC),input,inputf);
     fclose(inputf);
-#if 0
-    for(long n = 0; n < neuron * (long)batch; n++)
-        currfeat[n] = 0.0;
-    for(int n = 0; n < input; n++) {
-        if(col[n] - 1 < batch) {
-            currfeat[(col[n] - 1) * (long)neuron + row[n] - 1] = val[n];
+#ifdef USE_SPMM
+    {
+      int dims[2];
+      dims[0] = neuron;
+      dims[1] = batch;
+      int two = 2;
+      currfeat_s = GA_Create_handle();
+      if (sizeof(VALPREC) == sizeof(float)) {
+        GA_Set_data(currfeat_s,two,dims,C_FLOAT);
+      } else {
+        GA_Set_data(currfeat_s,two,dims,C_DBL);
+      }
+      GA_Allocate(currfeat_s);
+      GA_Zero(currfeat_s);
+      if (me==0) {
+        int *indices = new int[2*input];
+        int **subsArray = new int*[input];
+        int n;
+        for (n=0; n<input; n++) {
+          subsArray[n] = &indices[2*n];
+          indices[2*n] = row[n]-1;
+          indices[2*n+1] = col[n]-1;
         }
+        NGA_Scatter(currfeat_s,val,subsArray,n);
+        delete [] indices;
+        delete [] subsArray;
+      }
+      GA_Sync();
     }
 #else
     int64_t idim = (int64_t)neuron;
@@ -350,7 +423,6 @@ void readinput(){
       }
     }
     NGA_Sprs_array_assemble(currfeat_s);
-
 #endif
     delete[] row;
     delete[] col;

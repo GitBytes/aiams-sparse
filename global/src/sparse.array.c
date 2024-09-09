@@ -5650,7 +5650,7 @@ Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
            ((int*)data)[ncnt] = 255;
            ncnt++;
           } else if (val > 0) {
-            int ival = (int)((dval/dmax)*256.0);
+            int ival = (int)((dval/dmax)*255.0);
             if (ival > 0 || i == jj) {
               ((int*)data)[ncnt] = ival;
               ncnt++;
@@ -5669,7 +5669,7 @@ Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
            ((long*)data)[ncnt] = 255;
            ncnt++;
           } else if (val > 0) {
-            long ival = (long)((dval/dmax)*256.0);
+            long ival = (long)((dval/dmax)*255.0);
             if (ival > 0 || i == jj) {
               ((long*)data)[ncnt] = ival;
               ncnt++;
@@ -5688,7 +5688,7 @@ Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
            ((long long*)data)[ncnt] = 255;
            ncnt++;
           } else if (val > 0) {
-            long long ival = (long long)((dval/dmax)*256.0);
+            long long ival = (long long)((dval/dmax)*255.0);
             if (ival > 0 || i == jj) {
               ((long long*)data)[ncnt] = ival;
               ncnt++;
@@ -5705,7 +5705,7 @@ Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
             ((float*)data)[ncnt] = 255.0;
             ncnt++;
           } else if (val > 0.0) {
-            float fval = (float)((int)((val/(*((float*)max)))*256.0));
+            float fval = (float)((int)((val/(*((float*)max)))*255.0));
             if (fval > 0.0 || i == jj) {
               ((float*)data)[ncnt] = fval;
               ncnt++;
@@ -5722,7 +5722,7 @@ Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
             ((double*)data)[ncnt] = 255.0;
             ncnt++;
           } else if (val > 0.0) {
-            double dval = (double)((int)((val/(*((double*)max)))*256.0));
+            double dval = (double)((int)((val/(*((double*)max)))*255.0));
             if (dval > 0.0 || i == jj) {
               ((double*)data)[ncnt] = dval;
               ncnt++;

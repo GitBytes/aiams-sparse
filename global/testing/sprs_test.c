@@ -2768,19 +2768,19 @@ int matrix_test(int type)
       for (j=0; j<dim; j++) {
         if (type == C_INT) {
           int *aa = (int*)a;
-          aa[i*dim+j] = (int)((((double)aa[i*dim+j])/128.0)*256.0);
+          aa[i*dim+j] = (int)((((double)aa[i*dim+j])/128.0)*255.0);
         } else if (type == C_LONG) {
           long *aa = (long*)a;
-          aa[i*dim+j] = (long)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+          aa[i*dim+j] = (long)((int)((((double)aa[i*dim+j])/128.0)*255.0));
         } else if (type == C_LONGLONG) {
           long long *aa = (long long*)a;
-          aa[i*dim+j] = (long long)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+          aa[i*dim+j] = (long long)((int)((((double)aa[i*dim+j])/128.0)*255.0));
         } else if (type == C_FLOAT) {
           float *aa = (float*)a;
-          aa[i*dim+j] = (float)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+          aa[i*dim+j] = (float)((int)((((double)aa[i*dim+j])/128.0)*255.0));
         } else if (type == C_DBL) {
           double *aa = (double*)a;
-          aa[i*dim+j] = (double)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+          aa[i*dim+j] = (double)((int)((((double)aa[i*dim+j])/128.0)*255.0));
         }
       }
     }

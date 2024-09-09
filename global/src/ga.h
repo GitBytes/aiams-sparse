@@ -363,6 +363,7 @@ extern int           NGA_Sprs_array_get_block(int s_a, int irow, int icol,
                         int *jlo, int *jhi);
 extern int           NGA_Sprs_array_matmat_multiply(int s_a, int s_b);
 extern void          NGA_Sprs_array_matvec_multiply(int s_a, int g_a, int g_v);
+extern int           NGA_Sprs_array_quantize256(int s_a, void *max);
 extern void          NGA_Sprs_array_row_distribution(int s_a, int iproc, int *lo, int *hi);
 extern void          NGA_Sprs_array_sampled_multiply(int g_a, int g_b, int s_a);
 extern void          NGA_Sprs_array_shift_diag(int s_a, void *shift);

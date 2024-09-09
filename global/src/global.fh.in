@@ -151,7 +151,8 @@
       integer          nga_sprs_array_sprsdns_multiply
       integer          nga_sprs_array_dnssprs_multiply
       integer          nga_sprs_array_elementwise_multiply
-      integer          nga_sprs_array_activate_multiply
+      integer          nga_sprs_array_activate_relu
+      integer          nga_sprs_array_quantize256
       integer          nga_total_blocks
       logical          nga_update2_ghosts
       logical          nga_update3_ghosts
@@ -321,7 +322,8 @@
       external nga_sprs_array_sprsdns_multiply
       external nga_sprs_array_dnssprs_multiply
       external nga_sprs_array_elementwise_multiply
-      external nga_sprs_array_activate_multiply
+      external nga_sprs_array_activate_relu
+      external nga_sprs_array_quantize256
       external nga_total_blocks
       external nga_update2_ghosts
       external nga_update3_ghosts

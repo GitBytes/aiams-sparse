@@ -894,7 +894,6 @@ void pnga_sprs_array_row_distribution(Integer s_a, Integer iproc, Integer *lo,
     Integer *hi)
 {
   Integer hdl = GA_OFFSET + s_a;
-  *lo = SPA[hdl].ilo;
   if (iproc == pnga_pgroup_nodeid(SPA[hdl].grp)) {
     *lo = SPA[hdl].ilo;
     *hi = SPA[hdl].ihi;
@@ -1049,10 +1048,6 @@ void pnga_sprs_array_access_col_block(Integer s_a, Integer icol,
     } else {
       pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&tjdx,&ld);
     }
-    pnga_release(SPA[hdl].g_data,&lo,&hi);
-    pnga_release(SPA[hdl].g_i,&lo,&hi);
-    pnga_release(SPA[hdl].g_j,&lo,&hi);
-
     /* shift pointers to correct location */
     ld = SPA[hdl].ihi - SPA[hdl].ilo + 2;
     lptr = lptr + offset*SPA[hdl].size;
@@ -1068,6 +1063,9 @@ void pnga_sprs_array_access_col_block(Integer s_a, Integer icol,
       *(int**)jdx = tjdx;
     }
     *(char**)val = lptr;
+    pnga_release(SPA[hdl].g_data,&lo,&hi);
+    pnga_release(SPA[hdl].g_i,&lo,&hi);
+    pnga_release(SPA[hdl].g_j,&lo,&hi);
   }
 }
 
@@ -1186,6 +1184,13 @@ void pnga_sprs_array_matvec_multiply(Integer s_a, Integer g_a, Integer g_v)
     pnga_error("Data type of sparse matrix and A and V vectors must match",
         SPA[s_hdl].type);
   }
+  /* accumulate operation does not support type C_LONGLONG so fail if this
+   * data type encountered */
+  if (SPA[s_hdl].type == C_LONGLONG) {
+    pnga_error("Data type of sparse matrix and A and V vectors"
+        " cannot be of type long long",SPA[s_hdl].type);
+  }
+
 
 #define SPRS_REAL_MULTIPLY_M(_type,_iptr,_jptr)              \
   {                                                          \
@@ -1674,6 +1679,7 @@ void pnga_sprs_array_get_diag(Integer s_a, Integer *g_d)
       }
     }
   }
+  free(map);
   pnga_release_update(*g_d, &lo, &hi);
   pnga_pgroup_sync(grp);
 }
@@ -2067,8 +2073,8 @@ Integer pnga_sprs_array_duplicate(Integer s_a)
   if (!pnga_duplicate(SPA[hdl].g_i,&SPA[new_hdl].g_i,"sparse_i_index_copy")) {
     pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_i",0);
   }
-  if (!pnga_duplicate(SPA[hdl].g_j,&SPA[new_hdl].g_j,"sparse_i_index_copy")) {
-    pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_i",0);
+  if (!pnga_duplicate(SPA[hdl].g_j,&SPA[new_hdl].g_j,"sparse_j_index_copy")) {
+    pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_j",0);
   }
   if (!pnga_duplicate(SPA[hdl].g_blk,&SPA[new_hdl].g_blk,"sparse_g_block_copy")) {
     pnga_error("(pnga_sprs_array_duplicate) Could not duplicate g_blk",0);
@@ -5141,7 +5147,7 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
     pnga_set_data(g_blk,three,dims,C_LONG);
     pnga_set_chunk(g_blk,chunk);
     if (!pnga_allocate(g_blk)) {
-      pnga_error("(pnga_sprs_matmat_multiply) Failure allocating g_blk",0);
+      pnga_error("(pnga_sprs_elementwise_multiply) Failure allocating g_blk",0);
     }
     SPA[hdl_c].g_blk = g_blk;
     row_info = (int64_t*)malloc(7*nprocs*sizeof(int64_t));
@@ -5338,45 +5344,45 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
   long *column_info;
   /* Do some initial verification to see if matrix multiply is possible */
   if (GA[hdl_a].type != GA[hdl_b].type) {
-    pnga_error("(ga_sprs_array_sampled_matmat_multiply) types of dense matrices"
+    pnga_error("(ga_sprs_array_sampled_multiply) types of dense matrices"
     " A and B must match",0);
   }
   if (SPA[hdl_c].type != GA[hdl_b].type) {
-    pnga_error("(ga_sprs_array_sampled_matmat_multiply) types of sparse matrix"
+    pnga_error("(ga_sprs_array_sampled_multiply) types of sparse matrix"
     " C and dense matrix B must match",0);
   }
   type = GA[hdl_a].type;
   if (GA[hdl_a].p_handle != GA[hdl_b].p_handle) {
-    pnga_error("(ga_sprs_array_sampled_matmat_multiply) matrices A and B must"
+    pnga_error("(ga_sprs_array_sampled_multiply) matrices A and B must"
     " be on the same group",0);
   }
   if (SPA[hdl_c].grp != GA[hdl_b].p_handle) {
-    pnga_error("(ga_sprs_array_sampled_matmat_multiply) matrices C and B must"
+    pnga_error("(ga_sprs_array_sampled_multiply) matrices C and B must"
     " be on the same group",0);
   }
   if (GA[hdl_a].ndim != 2 || GA[hdl_b].ndim != 2) {
-    pnga_error("(ga_sprs_array_sampled_matmat_multiply) dimension of matrices"
+    pnga_error("(ga_sprs_array_sampled_multiply) dimension of matrices"
     " A and B must be 2",0);
   }
   if (trans) {
     if (GA[hdl_b].dims[1] != GA[hdl_a].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_matmat_multiply) column dimension of"
+      pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
           " A must match row dimension of B",0);
     }
     if (SPA[hdl_c].idim != GA[hdl_a].dims[1] ||
         SPA[hdl_c].jdim != GA[hdl_b].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_matmat_multiply) row dimension of"
+      pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
           " C must match row dimension of A and column dimension of C must"
           " match column dimension of B",0);
     }
   } else {
     if (GA[hdl_a].dims[1] != GA[hdl_b].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_matmat_multiply) column dimension of"
+      pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
           " A must match row dimension of B",0);
     }
     if (SPA[hdl_c].idim != GA[hdl_a].dims[0] ||
         SPA[hdl_c].jdim != GA[hdl_b].dims[1]) {
-      pnga_error("(ga_sprs_array_sampled_matmat_multiply) row dimension of"
+      pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
           " C must match row dimension of A and column dimension of C must"
           " match column dimension of B",0);
     }
@@ -5514,3 +5520,384 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
 }
 #undef SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M
 #undef SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M
+
+/**
+ * Scale all values to be integers in the range [0,255].
+ * @param s_a sparse array A
+ * @param max scale all values by 256/max
+ * @return sparse array of same type as s_a but with values scaled
+ *         to be integers in the range [0,255]
+ */
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak wnga_sprs_array_quantize256 = pnga_sprs_array_quantize256
+#endif
+Integer pnga_sprs_array_quantize256(Integer s_a, void *max)
+{
+  Integer hdl = GA_OFFSET+s_a;
+  Integer type = SPA[hdl].type;
+  Integer s_n, hdl_n;
+  Integer ok = 1;
+  int *sidx, *sjdx;
+  int64_t *lidx, *ljdx;
+  int *isptr, *jsptr;
+  int64_t *ilptr, *jlptr;
+  Integer grp = SPA[hdl].grp;
+  Integer me = pnga_pgroup_nodeid(grp);
+  Integer nprocs = pnga_pgroup_nnodes(grp);
+  Integer max_nnz, innz;
+  void *data;
+  void *dptr;
+  Integer size, lo, hi, ld;
+  Integer i, j, ilo, ihi;
+  Integer idx_size = SPA[hdl].idx_size;
+  Integer nblocks = SPA[hdl].nblocks;
+  Integer *blkidx, *blksize, *offset;
+  Integer blkcnt, ncnt, iblk, itot;
+  int64_t *isum, *nsum;
+  Integer *mapc;
+  char plus[2];
+  Integer one = 1;
+  int64_t *row_info;
+  Integer jbot, jtop;
+  if (type == C_SCPL || type == C_DCPL) {
+    pnga_error("(ga_sprs_array_quantize256) complex data types not allowed",
+        type);
+  }
+  if (type == C_INT) {
+    if (*((int*)max) <= 0) ok = 0;
+  } else if (type == C_LONG) {
+    if (*((long*)max) <= 0) ok = 0;
+  } else if (type == C_LONGLONG) {
+    if (*((long long*)max) <= 0) ok = 0;
+  } else if (type == C_FLOAT) {
+    if (*((float*)max) <= 0.0) ok = 0;
+  } else if (type == C_DBL) {
+    if (*((double*)max) <= 0.0) ok = 0;
+  }
+  if (!ok) {
+    pnga_error("(ga_sprs_array_quantize256) illegal value for max",0);
+  }
+  size = SPA[hdl].size;
+  /* create arrays to hold indices and quantized values. These cannot be any
+   * larger than the locally held portions of s_a, so use these sizes to
+   * allocate memory
+   */
+  pnga_distribution(SPA[hdl].g_i,me,&lo,&hi);
+  if (idx_size == 4 && hi >= lo) {
+    sidx = (int*)malloc((hi-lo+1)*idx_size);
+    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&isptr,&ld);
+  } else if (hi >= lo) {
+    lidx = (int64_t*)malloc((hi-lo+1)*idx_size);
+    pnga_access_ptr(SPA[hdl].g_i,&lo,&hi,&ilptr,&ld);
+  }
+  pnga_distribution(SPA[hdl].g_j,me,&lo,&hi);
+  if (idx_size == 4 && hi >= lo) {
+    sjdx = (int*)malloc((hi-lo+1)*idx_size);
+    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsptr,&ld);
+  } else if (hi >= lo) {
+    ljdx = (int64_t*)malloc((hi-lo+1)*idx_size);
+    pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jlptr,&ld);
+  }
+  pnga_distribution(SPA[hdl].g_data,me,&lo,&hi);
+  data = malloc((hi-lo+1)*size);
+  pnga_access_ptr(SPA[hdl].g_data,&lo,&hi,&dptr,&ld);
+  /* Loop through blocks on this array and apply quantization transformation to
+   * them
+   */
+  ilo = SPA[hdl].ilo;
+  ihi = SPA[hdl].ihi;
+  blkcnt = 0;
+  ncnt = 0;
+  /* set up arrays containing block information */
+  blkidx = (Integer*)malloc(nblocks*sizeof(Integer));
+  blksize = (Integer*)malloc(nblocks*sizeof(Integer));
+  offset = (Integer*)malloc(nblocks*sizeof(Integer));
+  max_nnz = 0;
+  for (iblk=0; iblk<nblocks; iblk++) {
+    Integer istart = iblk*(ihi-ilo+2);
+    Integer nvals;
+    Integer jstart;
+    Integer joffset = SPA[hdl].offset[iblk];
+    offset[blkcnt] = ncnt;
+    for (i=ilo; i<=ihi; i++) {
+      if (idx_size == 4) {
+        jstart = (Integer)isptr[i-ilo+istart]+joffset;
+        nvals = (Integer)(isptr[i-ilo+1+istart]-isptr[i-ilo+istart]);
+      } else {
+        jstart = (Integer)ilptr[i-ilo+istart]+joffset;
+        nvals = (Integer)(ilptr[i-ilo+1+istart]-ilptr[i-ilo+istart]);
+      }
+      if (idx_size == 4) {
+        sidx[blkcnt*(ihi-ilo+2)+i-ilo] = (int)ncnt-offset[blkcnt];
+      } else {
+        lidx[blkcnt*(ihi-ilo+2)+i-ilo] = (int64_t)ncnt-offset[blkcnt];
+      }
+      innz = ncnt;
+      for (j=0; j<nvals; j++) {
+        Integer jj;
+        if (idx_size == 4) {
+          jj = (Integer)jsptr[j+jstart];
+          sjdx[ncnt] = jsptr[j+jstart];
+        } else {
+          jj = (Integer)jlptr[j+jstart];
+          ljdx[ncnt] = jlptr[j+jstart];
+        } 
+        if (type == C_INT) {
+          double dmax = (double)(*((int*)max));
+          int val = ((int*)dptr)[j+jstart];
+          double dval = (double)val;
+          if (val >= *((int*)max)) {
+           ((int*)data)[ncnt] = 255;
+           ncnt++;
+          } else if (val > 0) {
+            int ival = (int)((dval/dmax)*256.0);
+            if (ival > 0 || i == jj) {
+              ((int*)data)[ncnt] = ival;
+              ncnt++;
+            }
+          } else {
+            if (i == jj) {
+              ((int*)data)[ncnt] = 0;
+              ncnt++;
+            }
+          }
+        } else if (type == C_LONG) {
+          double dmax = (double)(*((long*)max));
+          long val = ((long*)dptr)[j+jstart];
+          double dval = (double)val;
+          if (val >= *((long*)max)) {
+           ((long*)data)[ncnt] = 255;
+           ncnt++;
+          } else if (val > 0) {
+            long ival = (long)((dval/dmax)*256.0);
+            if (ival > 0 || i == jj) {
+              ((long*)data)[ncnt] = ival;
+              ncnt++;
+            }
+          } else {
+            if (i == jj) {
+              ((long*)data)[ncnt] = 0;
+              ncnt++;
+            }
+          }
+        } else if (type == C_LONGLONG) {
+          double dmax = (double)(*((long long*)max));
+          long long val = ((long long*)dptr)[j+jstart];
+          double dval = (double)val;
+          if (val >= *((long long*)max)) {
+           ((long long*)data)[ncnt] = 255;
+           ncnt++;
+          } else if (val > 0) {
+            long long ival = (long long)((dval/dmax)*256.0);
+            if (ival > 0 || i == jj) {
+              ((long long*)data)[ncnt] = ival;
+              ncnt++;
+            }
+          } else {
+            if (i == jj) {
+              ((long long*)data)[ncnt] = 0;
+              ncnt++;
+            }
+          }
+        } else if (type == C_FLOAT) {
+          float val = ((float*)dptr)[j+jstart];
+          if (val >= *((float*)max)) {
+            ((float*)data)[ncnt] = 255.0;
+            ncnt++;
+          } else if (val > 0.0) {
+            float fval = (float)((int)((val/(*((float*)max)))*256.0));
+            if (fval > 0.0 || i == jj) {
+              ((float*)data)[ncnt] = fval;
+              ncnt++;
+            }
+          } else {
+            if (i == jj) {
+              ((float*)data)[ncnt] = 0.0;
+              ncnt++;
+            }
+          }
+        } else if (type == C_DBL) {
+          double val = ((double*)dptr)[j+jstart];
+          if (val >= *((double*)max)) {
+            ((double*)data)[ncnt] = 255.0;
+            ncnt++;
+          } else if (val > 0.0) {
+            double dval = (double)((int)((val/(*((double*)max)))*256.0));
+            if (dval > 0.0 || i == jj) {
+              ((double*)data)[ncnt] = dval;
+              ncnt++;
+            }
+          } else {
+            if (i == jj) {
+              ((double*)data)[ncnt] = 0.0;
+              ncnt++;
+            }
+          }
+        }
+      } /* loop over j */
+      innz = ncnt - innz;
+      if (innz > max_nnz) max_nnz = innz;
+    } /* loop over i */
+    if (idx_size == 4) {
+      sidx[blkcnt*(ihi-ilo+2)+ihi-ilo+1] = (int)ncnt-offset[blkcnt];
+    } else {
+      lidx[blkcnt*(ihi-ilo+2)+ihi-ilo+1] = (int64_t)ncnt-offset[blkcnt];
+    }
+    /* only include block if it has non-zero values */
+    if (ncnt-offset[blkcnt] > 0) {
+      blkidx[blkcnt] = SPA[hdl].blkidx[iblk];
+      blksize[blkcnt] = ncnt-offset[blkcnt];
+      blkcnt++;
+    }
+  } /* loop over iblk */
+  /* Calculate size of internal arrays in new sparse array */
+  isum = (int64_t*)malloc(nprocs*sizeof(int64_t));
+  nsum = (int64_t*)malloc(nprocs*sizeof(int64_t));
+  mapc = (int64_t*)malloc(nprocs*sizeof(Integer));
+  for (i=0; i<nprocs; i++) {
+    isum[i] = 0;
+    nsum[i] = 0;
+  }
+  isum[me] = blkcnt*(ihi-ilo+2);
+  nsum[me] = ncnt;
+  plus[0] = '+';
+  plus[1] = '\0';
+  pnga_pgroup_gop(grp,C_LONG,isum,nprocs,plus);
+  pnga_pgroup_gop(grp,C_LONG,nsum,nprocs,plus);
+  /* begin constructing new sparse array */
+  s_n = pnga_sprs_array_create(SPA[hdl].idim,SPA[hdl].jdim,
+      SPA[hdl].type,idx_size);
+  hdl_n = GA_OFFSET + s_n;
+  /* create arrays to hold data */
+  mapc[0] = 1;
+  for (i=1; i<nprocs; i++) mapc[i] = mapc[i-1]+(Integer)isum[i-1];
+  itot = 0;
+  for (i=0; i<nprocs; i++) itot += isum[i];
+  SPA[hdl_n].g_i = pnga_create_handle();
+  if (idx_size == 4) {
+    pnga_set_data(SPA[hdl_n].g_i,one,&itot,C_INT);
+  }  else {
+    pnga_set_data(SPA[hdl_n].g_i,one,&itot,C_LONG);
+  }
+  pnga_set_irreg_distr(SPA[hdl_n].g_i,mapc,&nprocs);
+  if (!pnga_allocate(SPA[hdl_n].g_i)) {
+    pnga_error("(ga_sprs_array_quantize256) could not allocate i-index",0);
+  }
+  mapc[0] = 1;
+  for (i=1; i<nprocs; i++) mapc[i] = mapc[i-1]+(Integer)nsum[i-1];
+  itot = 0;
+  for (i=0; i<nprocs; i++) itot += nsum[i];
+  SPA[hdl_n].g_j = pnga_create_handle();
+  if (idx_size == 4) {
+    pnga_set_data(SPA[hdl_n].g_j,one,&itot,C_INT);
+  }  else {
+    pnga_set_data(SPA[hdl_n].g_j,one,&itot,C_LONG);
+  }
+  pnga_set_irreg_distr(SPA[hdl_n].g_j,mapc,&nprocs);
+  if (!pnga_allocate(SPA[hdl_n].g_j)) {
+    pnga_error("(ga_sprs_array_quantize256) could not allocate j-index",0);
+  }
+  SPA[hdl_n].g_data = pnga_create_handle();
+  pnga_set_data(SPA[hdl_n].g_data,one,&itot,type);
+  pnga_set_irreg_distr(SPA[hdl_n].g_data,mapc,&nprocs);
+  if (!pnga_allocate(SPA[hdl_n].g_data)) {
+    pnga_error("(ga_sprs_array_quantize256) could not allocate value array",0);
+  }
+  /* copy data to new arrays */
+  ld = one;
+  pnga_distribution(SPA[hdl_n].g_i,me,&lo,&hi);
+  if (idx_size == 4) {
+    pnga_put(SPA[hdl_n].g_i,&lo,&hi,sidx,&ld);
+  } else {
+    pnga_put(SPA[hdl_n].g_i,&lo,&hi,lidx,&ld);
+  }
+  pnga_distribution(SPA[hdl_n].g_j,me,&lo,&hi);
+  if (idx_size == 4) {
+    pnga_put(SPA[hdl_n].g_j,&lo,&hi,sjdx,&ld);
+  } else {
+    pnga_put(SPA[hdl_n].g_j,&lo,&hi,ljdx,&ld);
+  }
+  pnga_distribution(SPA[hdl_n].g_data,me,&lo,&hi);
+  pnga_put(SPA[hdl_n].g_data,&lo,&hi,data,&ld);
+  /* copy info on data organization */
+  SPA[hdl_n].nblocks = blkcnt;
+  SPA[hdl_n].nprocs = nprocs;
+  SPA[hdl_n].idx_size = idx_size;
+  SPA[hdl_n].ilo = ilo;
+  SPA[hdl_n].ihi = ihi;
+  SPA[hdl_n].type = type;
+  SPA[hdl_n].max_nnz = max_nnz;
+  SPA[hdl_n].blkidx = (Integer*)malloc(blkcnt*sizeof(Integer));
+  SPA[hdl_n].blksize = (Integer*)malloc(blkcnt*sizeof(Integer));
+  SPA[hdl_n].offset = (Integer*)malloc(blkcnt*sizeof(Integer));
+  for (i=0; i<blkcnt; i++) {
+    SPA[hdl_n].blkidx[i] = blkidx[i];
+    SPA[hdl_n].blksize[i] = blksize[i];
+    SPA[hdl_n].offset[i] = offset[i];
+  }
+  /* duplicate array containing info on data blocks */
+  if (!pnga_duplicate(SPA[hdl].g_blk,&SPA[hdl_n].g_blk,"blk_copy")) {
+    pnga_error("(ga_sprs_array_quantize256) unable to duplicate g_blk",0);
+  }
+  /* set up g_blk */
+  row_info = (int64_t*)malloc(3*nprocs*sizeof(int64_t));
+  pnga_distribution(SPA[hdl_n].g_j,me,&jbot,&jtop);
+  for (i=0; i<nprocs; i++) {
+    int iblk;
+    /* find index for block in blksize and offset arrays */
+    iblk = -1;
+    for (j=0; j<SPA[hdl_n].nblocks; j++) {
+      if (SPA[hdl_n].blkidx[j] == i) {
+        iblk = j;
+        break;
+      }
+    }
+    if (iblk != -1) {
+      /* block has data */
+      row_info[i*3  ] = jbot+SPA[hdl].offset[iblk];
+      row_info[i*3+1] = row_info[i*3]+SPA[hdl].blksize[iblk]-1;
+    } else {
+      /* block contains no data */
+      if (i == 0) {
+        row_info[0] = 1;
+        row_info[1] = 0;
+      } else {
+        row_info[i*3  ] = row_info[(i-1)*3+1]+1;
+        row_info[i*3+1] = row_info[i*3]-1;
+      }
+    }
+    row_info[i*3+2] = iblk;
+  }
+  /* copy data in row info to g_blk */
+  {
+    Integer tlo[3], thi[3], tld[2];
+    pnga_distribution(SPA[hdl_n].g_blk,me,tlo,thi);
+    tlo[0] = 5;
+    tlo[1] = me+1;
+    tlo[2] = 1;
+    thi[0] = 7;
+    thi[1] = me+1;
+    thi[2] = nprocs;
+    tld[0] = 3;
+    tld[1] = 1;
+    pnga_put(SPA[hdl_n].g_blk,tlo,thi,row_info,tld);
+    pnga_pgroup_sync(SPA[hdl_n].grp);
+  }
+  free(row_info);
+  SPA[hdl_n].ready = 1;
+  if (idx_size == 4) {
+    free(sidx);
+    free(sjdx);
+  } else {
+    free(lidx);
+    free(ljdx);
+  }
+  free(data);
+  free(blkidx);
+  free(blksize);
+  free(offset);
+  free(isum);
+  free(nsum);
+  free(mapc);
+  return s_n;
+}

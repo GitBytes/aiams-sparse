@@ -614,6 +614,114 @@ void setup_cdense_matrix(int *g_a, void **a, int64_t dim, int type)
   free(val);
 }
 
+/**
+ * subroutine to set up matrix for quantization test
+ * @param s_a sparse matrix handle
+ * @param a pointer to a regular matrix that is equivalent to s_a
+ * @param dim dimension of sparse matrix
+ * @param type data type used by sparse matrix
+ */
+void setup_quant_matrix(int *s_a, void **a, int64_t dim, int type)
+{
+  int me = GA_Nodeid();
+  int nprocs = GA_Nnodes();
+  int64_t i, j, idx, n;
+#define REPEAT_LEN 16
+#define SKIP_LEN 7
+
+  if (type == C_SCPL || type == C_DCPL) {
+    GA_Error("(setup_quant_matrix) Illegal data type requested",type);
+  }
+
+  if (me == 0) {
+    printf("\n  Create sparse matrix of size %ld x %ld\n",dim,dim);
+  }
+
+  if (type == C_INT) {
+   *a = malloc(dim*dim*sizeof(int));
+  } else if (type == C_LONG) {
+   *a = malloc(dim*dim*sizeof(long));
+  } else if (type == C_LONGLONG) {
+   *a = malloc(dim*dim*sizeof(long long));
+  } else if (type == C_FLOAT) {
+   *a = malloc(dim*dim*sizeof(float));
+  } else if (type == C_DBL) {
+   *a = malloc(dim*dim*sizeof(double));
+  }
+  for (i=0; i<dim; i++) {
+    for (j=0; j<dim; j++) {
+      idx = i*dim+j;
+      if (idx%SKIP_LEN == 0 || i == j) {
+        n = idx%REPEAT_LEN;
+        if (type == C_INT) {
+          ((int*)(*a))[idx] = (int)n;
+        } else if (type == C_LONG) {
+          ((long*)(*a))[idx] = (long)n;
+        } else if (type == C_LONGLONG) {
+          ((long long*)(*a))[idx] = (long long)n;
+        } else if (type == C_FLOAT) {
+          ((float*)(*a))[idx] = (float)n;
+        } else if (type == C_DBL) {
+          ((double*)(*a))[idx] = (double)n;
+        }
+      } else {
+        if (type == C_INT) {
+          ((int*)(*a))[idx] = (int)0;
+        } else if (type == C_LONG) {
+          ((long*)(*a))[idx] = (long)0;
+        } else if (type == C_LONGLONG) {
+          ((long long*)(*a))[idx] = (long long)0;
+        } else if (type == C_FLOAT) {
+          ((float*)(*a))[idx] = (float)0;
+        } else if (type == C_DBL) {
+          ((double*)(*a))[idx] = (double)0;
+        }
+      }
+    }
+  }
+
+  /* Create sparse matrix */
+  *s_a = NGA_Sprs_array_create64(dim, dim, type);
+
+  if (me == 0) {
+    /* loop over all elements in a and add non-zero elements to sparse array */
+    for (i=0; i<dim; i++) {
+      for (j=0; j<dim; j++) {
+        if (type == C_INT) {
+          if (((int*)(*a))[i*dim+j] != (int)0 || i == j) {
+            int *aa = (int*)(*a);
+            NGA_Sprs_array_add_element(*s_a,i,j,&aa[i*dim+j]);
+          }
+        } else if (type == C_LONG) {
+          if (((long*)(*a))[i*dim+j] != (long)0 || i == j) {
+            long *aa = (long*)(*a);
+            NGA_Sprs_array_add_element(*s_a,i,j,&aa[i*dim+j]);
+          }
+        } else if (type == C_LONGLONG) {
+          if (((long long*)(*a))[i*dim+j] != (long long)0 || i == j) {
+            long long *aa = (long long*)(*a);
+            NGA_Sprs_array_add_element(*s_a,i,j,&aa[i*dim+j]);
+          }
+        } else if (type == C_FLOAT) {
+          if (((float*)(*a))[i*dim+j] != (float)0 || i == j) {
+            float *aa = (float*)(*a);
+            NGA_Sprs_array_add_element(*s_a,i,j,&aa[i*dim+j]);
+          }
+        } else if (type == C_DBL) {
+          if (((double*)(*a))[i*dim+j] != (double)0 || i == j) {
+            double *aa = (double*)(*a);
+            NGA_Sprs_array_add_element(*s_a,i,j,&aa[i*dim+j]);
+          }
+        }
+      }
+    }
+  }
+
+  if (NGA_Sprs_array_assemble(*s_a) && me == 0) {
+    printf("\n  Sparse array assembly completed\n\n");
+  }
+}
+
 int matrix_test(int type)
 {
   int s_a, s_b, s_c, g_a, g_b, g_c, g_d;
@@ -2614,8 +2722,11 @@ int matrix_test(int type)
       }
     }
   }
+  GA_Destroy(g_a);
+  NGA_Sprs_array_destroy(s_a);
   free(ab);
   free(nz_map);
+  free(a);
   GA_Igop(&ok,1,op);
   GA_Dgop(&time,1,plus);
   time /= (double)nprocs;
@@ -2625,6 +2736,138 @@ int matrix_test(int type)
       printf("    Time for create from dense array operation: %16.8f\n",time);
     } else {
       printf("    **Sparse create from dense array operation FAILS**\n");
+    }
+  }
+  if (!ok) all_ok = 0;
+
+  /* set up sparse array with range of values */
+  if (type != C_SCPL && type != C_DCPL) {
+    setup_quant_matrix(&s_a, &a, dim, type);
+#if 1
+    /* apply quantization operation to sparse array */
+    tbeg = GA_Wtime();
+    if (type == C_INT) {
+      int max = 128;
+      s_b = NGA_Sprs_array_quantize256(s_a, &max);
+    } else if (type == C_LONG) {
+      long max = 128;
+      s_b = NGA_Sprs_array_quantize256(s_a, &max);
+    } else if (type == C_LONGLONG) {
+      long long max = 128;
+      s_b = NGA_Sprs_array_quantize256(s_a, &max);
+    } else if (type == C_FLOAT) {
+      float max = 128.0;
+      s_b = NGA_Sprs_array_quantize256(s_a, &max);
+    } else if (type == C_DBL) {
+      double max = 128.0;
+      s_b = NGA_Sprs_array_quantize256(s_a, &max);
+    }
+    time = GA_Wtime()-tbeg;
+    /* apply quantization operation to local array */
+    for (i=0; i<dim; i++) {
+      for (j=0; j<dim; j++) {
+        if (type == C_INT) {
+          int *aa = (int*)a;
+          aa[i*dim+j] = (int)((((double)aa[i*dim+j])/128.0)*256.0);
+        } else if (type == C_LONG) {
+          long *aa = (long*)a;
+          aa[i*dim+j] = (long)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+        } else if (type == C_LONGLONG) {
+          long long *aa = (long long*)a;
+          aa[i*dim+j] = (long long)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+        } else if (type == C_FLOAT) {
+          float *aa = (float*)a;
+          aa[i*dim+j] = (float)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+        } else if (type == C_DBL) {
+          double *aa = (double*)a;
+          aa[i*dim+j] = (double)((int)((((double)aa[i*dim+j])/128.0)*256.0));
+        }
+      }
+    }
+    ok = 1;
+    NGA_Sprs_array_row_distribution64(s_b, me, &ilo, &ihi);
+    /* loop over column blocks */
+    ld = 0;
+    for (iproc = 0; iproc<nprocs; iproc++) {
+      int64_t nrows = ihi-ilo+1;
+      /* column block corresponding to iproc has data. Get pointers
+       * to index and data arrays */
+      NGA_Sprs_array_access_col_block64(s_b, iproc, &idx, &jdx, &ptr);
+      if (idx != NULL) {
+        for (i=0; i<nrows; i++) {
+          int64_t nvals = idx[i+1]-idx[i];
+          for (j=0; j<nvals; j++) {
+            void *tptr = a;
+            ld++;
+            if (type == C_INT) {
+              if (((int*)ptr)[idx[i]+j] != ((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]]) {
+                if (ok) {
+                  printf("p[%d] [%ld,%ld] expected: %d actual: %d\n",me,
+                      i+ilo,jdx[idx[i]+j],((int*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                      ((int*)ptr)[idx[i]+j]);
+                }
+                ok = 0;
+              }
+            } else if (type == C_LONG) {
+              if (((long*)ptr)[idx[i]+j] != ((long*)tptr)[(i+ilo)*dim
+                  + jdx[idx[i]+j]]) {
+                if (ok) {
+                  printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                      i+ilo,jdx[idx[i]+j],((long*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                      ((long*)ptr)[idx[i]+j]);
+                }
+                ok = 0;
+              }
+            } else if (type == C_LONGLONG) {
+              if (((long long*)ptr)[idx[i]+j] 
+                  != ((long long*)tptr)[(i+ilo)*dim + jdx[idx[i]+j]]) {
+                if (ok) {
+                  printf("p[%d] [%ld,%ld] expected: %ld actual: %ld\n",me,
+                      i+ilo,jdx[idx[i]+j],(long)((long long*)tptr)[(i+ilo)*dim
+                      +jdx[idx[i]+j]],
+                      (long)((long long*)ptr)[idx[i]+j]);
+                }
+                ok = 0;
+              }
+            } else if (type == C_FLOAT) {
+              if (((float*)ptr)[idx[i]+j] != ((float*)tptr)[(i+ilo)*dim
+                  + jdx[idx[i]+j]]) {
+                if (ok) {
+                  printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                      i+ilo,jdx[idx[i]+j],((float*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                      ((float*)ptr)[idx[i]+j]);
+                }
+                ok = 0;
+              }
+            } else if (type == C_DBL) {
+              if (((double*)ptr)[idx[i]+j] != ((double*)tptr)[(i+ilo)*dim
+                  + jdx[idx[i]+j]]) {
+                if (ok) {
+                  printf("p[%d] [%ld,%ld] expected: %f actual: %f\n",me,
+                      i+ilo,jdx[idx[i]+j],((double*)tptr)[(i+ilo)*dim+jdx[idx[i]+j]],
+                      ((double*)ptr)[idx[i]+j]);
+                }
+                ok = 0;
+              }
+            }
+          }
+        }
+      }
+    }
+#endif
+    free(a);
+    NGA_Sprs_array_destroy(s_a);
+    NGA_Sprs_array_destroy(s_b);
+    GA_Igop(&ok,1,op);
+    GA_Dgop(&time,1,plus);
+    time /= (double)nprocs;
+    if (me == 0) {
+      if (ok) {
+        printf("    **Quantize 256 operation PASSES**\n");
+        printf("    Time for quantize 256 operation: %16.8f\n",time);
+      } else {
+        printf("    **Sparse quantize 256 operation FAILS**\n");
+      }
     }
   }
   if (!ok) all_ok = 0;
@@ -2651,7 +2894,6 @@ int main(int argc, char **argv) {
         NDIM,NDIM,nproc);
   }
 
-#if 1
   /**
    * Test different data types
    */
@@ -2660,6 +2902,7 @@ int main(int argc, char **argv) {
   }
   ok = ok &&  matrix_test(C_INT);
 
+#if 1
   if (me == 0) {
     printf("\nTesting matrices of type long\n");
   }
@@ -2684,12 +2927,13 @@ int main(int argc, char **argv) {
     printf("\nTesting matrices of type single complex\n");
   }
   ok = ok && matrix_test(C_SCPL);
-#endif
 
   if (me == 0) {
     printf("\nTesting matrices of type double complex\n");
   }
   ok = ok && matrix_test(C_DCPL);
+#endif
+
   if (me == 0) {
     printf("\nSparse matrix tests complete\n\n");
     if (ok) {

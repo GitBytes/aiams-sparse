@@ -2436,7 +2436,7 @@ int matrix_test(int type)
   setup_matrix(&s_c, &c, dim, type, 0);
 
   tbeg = GA_Wtime();
-  NGA_Sprs_array_sampled_multiply(g_a, g_b, s_c);
+  NGA_Sprs_array_sampled_multiply(g_a, g_b, s_c, 0);
   time = GA_Wtime()-tbeg;
 
   /* compare results in sparse matrix with result from direct

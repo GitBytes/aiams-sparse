@@ -3848,11 +3848,12 @@ int NGA_Sprs_array_activate_ReLU64(int s_a, void *bias, int64_t **categories,
       tfeatures);
 }
 
-void NGA_Sprs_array_sampled_multiply(int g_a, int g_b, int s_c)
+void NGA_Sprs_array_sampled_multiply(int g_a, int g_b, int s_c, int transB)
 {
   /* Switch order of multiply and set transpose flag for C-interface */
   Integer ga = (Integer)g_a;
   Integer gb = (Integer)g_b;
   Integer sc = (Integer)s_c;
-  wnga_sprs_array_sampled_multiply(gb, ga, sc, 1);
+  Integer tb = (Integer)transB;
+  wnga_sprs_array_sampled_multiply(gb, ga, sc, tb, 1);
 }

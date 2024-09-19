@@ -5238,7 +5238,7 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
 #define SPRS_REAL_SAMPLED_MATMAT_MULTIPLY_M(_type,_idx_type)                  \
 {                                                                             \
   /* Loop over rows */                                                        \
-  for (i=ilo_c; i<=ihi_c; i++) {                                               \
+  for (i=ilo_c; i<=ihi_c; i++) {                                              \
     _idx_type *_idx_c = (_idx_type*)iptr;                                     \
     _idx_type *_jdx_c = (_idx_type*)jptr;                                     \
     ncol = _idx_c[i+1-ilo_c]-_idx_c[i-ilo_c];                                 \
@@ -5248,17 +5248,24 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
       _idx = i-ilo_c;                                                         \
       _jdx = _jdx_c[_idx_c[_idx] + j];                                        \
       if (trans) {                                                            \
+        _kdim = ihi_a-ilo_a+1;                                                \
         _jabs = _jdx - jlo_c;                                                 \
-        _kdim = jhi_b-jlo_b+1;                                                \
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
-        for (k=0; k<_kdim; k++) {                                             \
-          ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_b)[_jabs+k*ldb]   \
-          * ((_type*)data_a)[k+lda*_idx];                                     \
+        if (transB) {                                                         \
+          for (k=0; k<_kdim; k++) {                                           \
+            ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_b)[_jabs*ldb+k] \
+            * ((_type*)data_a)[k+lda*_idx];                                   \
+          }                                                                   \
+        } else {                                                              \
+          for (k=0; k<_kdim; k++) {                                           \
+            ((_type*)data_c)[_idx_c[_idx]+j] += ((_type*)data_b)[_jabs+k*ldb] \
+            * ((_type*)data_a)[k+lda*_idx];                                   \
+          }                                                                   \
         }                                                                     \
       } else {                                                                \
-        _jabs = _jdx - jlo_c;                                                 \
         _kdim = jhi_a-jlo_a+1;                                                \
+        _jabs = _jdx - jlo_c;                                                 \
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
         for (k=0; k<_kdim; k++) {                                             \
@@ -5273,7 +5280,7 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
 #define SPRS_COMPLEX_SAMPLED_MATMAT_MULTIPLY_M(_type,_idx_type)               \
 {                                                                             \
   /* Loop over rows */                                                        \
-  for (i=ilo_c; i<=ihi_c; i++) {                                               \
+  for (i=ilo_c; i<=ihi_c; i++) {                                              \
     _idx_type *_idx_c = (_idx_type*)iptr;                                     \
     _idx_type *_jdx_c = (_idx_type*)jptr;                                     \
     ncol = _idx_c[i+1-ilo_c]-_idx_c[i-ilo_c];                                 \
@@ -5283,22 +5290,34 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
       _idx = i-ilo_c;                                                         \
       _jdx = _jdx_c[_idx_c[_idx] + j];                                        \
       if (trans) {                                                            \
+        _kdim = ihi_a-ilo_a+1;                                                \
         _jabs = _jdx - jlo_c;                                                 \
-        _kdim = jhi_b-jlo_b+1;                                                \
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
-        for (k=0; k<_kdim; k++) {                                             \
-          _type _ra, _rb, _ia, _ib;                                           \
-          _ra = ((_type*)data_a)[2*(k+lda*_idx)];                             \
-          _ia = ((_type*)data_a)[2*(k+lda*_idx)+1];                           \
-          _rb = ((_type*)data_b)[2*(_jabs+ldb*k)];                            \
-          _ib = ((_type*)data_b)[2*(_jabs+ldb*k)+1];                          \
-          ((_type*)data_c)[2*(_idx_c[_idx]+j)] += _ra*_rb-_ia*_ib;            \
-          ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += _ra*_ib+_ia*_rb;          \
+        if (transB) {                                                         \
+          for (k=0; k<_kdim; k++) {                                           \
+            _type _ra, _rb, _ia, _ib;                                         \
+            _ra = ((_type*)data_a)[2*(k+lda*_idx)];                           \
+            _ia = ((_type*)data_a)[2*(k+lda*_idx)+1];                         \
+            _rb = ((_type*)data_b)[2*(_jabs*ldb+k)];                          \
+            _ib = ((_type*)data_b)[2*(_jabs*ldb+k)+1];                        \
+            ((_type*)data_c)[2*(_idx_c[_idx]+j)] += _ra*_rb-_ia*_ib;          \
+            ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += _ra*_ib+_ia*_rb;        \
+          }                                                                   \
+        } else {                                                              \
+          for (k=0; k<_kdim; k++) {                                           \
+            _type _ra, _rb, _ia, _ib;                                         \
+            _ra = ((_type*)data_a)[2*(k+lda*_idx)];                           \
+            _ia = ((_type*)data_a)[2*(k+lda*_idx)+1];                         \
+            _rb = ((_type*)data_b)[2*(_jabs+ldb*k)];                          \
+            _ib = ((_type*)data_b)[2*(_jabs+ldb*k)+1];                        \
+            ((_type*)data_c)[2*(_idx_c[_idx]+j)] += _ra*_rb-_ia*_ib;          \
+            ((_type*)data_c)[2*(_idx_c[_idx]+j)+1] += _ra*_ib+_ia*_rb;        \
+          }                                                                   \
         }                                                                     \
       } else {                                                                \
-        _jabs = _jdx - jlo_c;                                                 \
         _kdim = jhi_a-jlo_a+1;                                                \
+        _jabs = _jdx - jlo_c;                                                 \
         /* now have coordinates of C in block. Calculate contribution from */ \
         /* multiplying corresponding rows in blocks of A and B */             \
         for (k=0; k<_kdim; k++) {                                             \
@@ -5321,13 +5340,14 @@ Integer pnga_sprs_array_elementwise_multiply(Integer s_a, Integer s_b)
  * @param g_a dense array A
  * @param g_b dense array B
  * @param s_c sparse array C
- * @param trans matrices are transposed. Needed for C-interface
+ * @param transB use the transpose of B in evaluating the product
+ * @param trans all matrices are transposed. Needed for C-interface
  */
 #if HAVE_SYS_WEAK_ALIAS_PRAGMA
 #   pragma weak wnga_sprs_array_sampled_multiply = pnga_sprs_array_sampled_multiply
 #endif
 void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
-    Integer trans)
+    Integer transB, Integer trans)
 {
   Integer hdl_a = g_a+GA_OFFSET;
   Integer hdl_b = g_b+GA_OFFSET;
@@ -5365,26 +5385,52 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
     " A and B must be 2",0);
   }
   if (trans) {
-    if (GA[hdl_b].dims[1] != GA[hdl_a].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
-          " A must match row dimension of B",0);
-    }
-    if (SPA[hdl_c].idim != GA[hdl_a].dims[1] ||
-        SPA[hdl_c].jdim != GA[hdl_b].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
-          " C must match row dimension of A and column dimension of C must"
-          " match column dimension of B",0);
+    if (transB) {
+      if (GA[hdl_b].dims[0] != GA[hdl_a].dims[0]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
+            " A must match row dimension of B transpose",0);
+      }
+      if (SPA[hdl_c].idim != GA[hdl_a].dims[1] ||
+          SPA[hdl_c].jdim != GA[hdl_b].dims[1]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
+            " C must match row dimension of A and column dimension of C must"
+            " match column dimension of B transpose",0);
+      }
+    } else {
+      if (GA[hdl_b].dims[1] != GA[hdl_a].dims[0]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
+            " A must match row dimension of B",0);
+      }
+      if (SPA[hdl_c].idim != GA[hdl_a].dims[1] ||
+          SPA[hdl_c].jdim != GA[hdl_b].dims[0]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
+            " C must match row dimension of A and column dimension of C must"
+            " match column dimension of B",0);
+      }
     }
   } else {
-    if (GA[hdl_a].dims[1] != GA[hdl_b].dims[0]) {
-      pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
-          " A must match row dimension of B",0);
-    }
-    if (SPA[hdl_c].idim != GA[hdl_a].dims[0] ||
-        SPA[hdl_c].jdim != GA[hdl_b].dims[1]) {
-      pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
-          " C must match row dimension of A and column dimension of C must"
-          " match column dimension of B",0);
+    if (transB) {
+      if (GA[hdl_a].dims[1] != GA[hdl_b].dims[1]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
+            " A must match row dimension of B transpose",0);
+      }
+      if (SPA[hdl_c].idim != GA[hdl_a].dims[0] ||
+          SPA[hdl_c].jdim != GA[hdl_b].dims[0]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
+            " C must match row dimension of A and column dimension of C must"
+            " match column dimension of B transpose",0);
+      }
+    } else {
+      if (GA[hdl_a].dims[1] != GA[hdl_b].dims[0]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) column dimension of"
+            " A must match row dimension of B",0);
+      }
+      if (SPA[hdl_c].idim != GA[hdl_a].dims[0] ||
+          SPA[hdl_c].jdim != GA[hdl_b].dims[1]) {
+        pnga_error("(ga_sprs_array_sampled_multiply) row dimension of"
+            " C must match row dimension of A and column dimension of C must"
+            " match column dimension of B",0);
+      }
     }
   }
   if (SPA[hdl_c].idx_size == sizeof(int64_t)) {
@@ -5436,19 +5482,33 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
         ihi_a = (Integer)(column_info[7*l+1]);
         jlo_a = ilo_c;
         jhi_a = ihi_c;
-        ilo_b = jlo_c;
-        ihi_b = jhi_c;
-        jlo_b = ilo_a;
-        jhi_b = ihi_a;
+        if (transB) {
+          ilo_b = ilo_a;
+          ihi_b = ihi_a;
+          jlo_b = jlo_c;
+          jhi_b = jhi_c;
+        } else {
+          ilo_b = jlo_c;
+          ihi_b = jhi_c;
+          jlo_b = ilo_a;
+          jhi_b = ihi_a;
+        }
       } else {
         ilo_a = ilo_c;
         ihi_a = ihi_c;
         jlo_a = (Integer)(column_info[7*l]);
         jhi_a = (Integer)(column_info[7*l+1]);
-        ilo_b = jlo_a;
-        ihi_b = jhi_a;
-        jlo_b = jlo_c;
-        jhi_b = jhi_c;
+        if (transB) {
+          ilo_b = jlo_c;
+          ihi_b = jhi_c;
+          jlo_b = jlo_a;
+          jhi_b = jhi_a;
+        } else {
+          ilo_b = jlo_a;
+          ihi_b = jhi_a;
+          jlo_b = jlo_c;
+          jhi_b = jhi_c;
+        }
       }
       asize = (ihi_a-ilo_a+1)*(jhi_a-jlo_a+1);
       bsize = (ihi_b-ilo_b+1)*(jhi_b-jlo_b+1);
@@ -5457,10 +5517,17 @@ void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
         ahi[0] = ihi_a;
         alo[1] = jlo_a+1;
         ahi[1] = jhi_a+1;
-        blo[0] = ilo_b+1;
-        bhi[0] = ihi_b+1;
-        blo[1] = jlo_b;
-        bhi[1] = jhi_b;
+        if (transB) {
+          blo[0] = ilo_b;
+          bhi[0] = ihi_b;
+          blo[1] = jlo_b+1;
+          bhi[1] = jhi_b+1;
+        } else {
+          blo[0] = ilo_b+1;
+          bhi[0] = ihi_b+1;
+          blo[1] = jlo_b;
+          bhi[1] = jhi_b;
+        }
       } else {
         alo[0] = ilo_a+1;
         ahi[0] = ihi_a+1;

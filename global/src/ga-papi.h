@@ -426,6 +426,6 @@ extern Integer pnga_sprs_array_sprsdns_multiply(Integer s_a, Integer g_b,
 extern Integer pnga_sprs_array_dnssprs_multiply(Integer g_a, Integer s_b,
     Integer trans);
 extern void pnga_sprs_array_sampled_multiply(Integer g_a, Integer g_b, Integer s_c,
-    Integer trans);
+    Integer transB, Integer trans);
 extern Integer pnga_sprs_array_quantize256(Integer s_a, void *max);
 #endif /* PAPI_H_ */

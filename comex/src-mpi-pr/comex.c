@@ -202,15 +202,9 @@ static int COMEX_ENABLE_ACC_IOV = ENABLE_ACC_IOV;
 
 #if USE_SICM
 static sicm_device_list devices = {0};
-#if SICM_OLD
-static sicm_device *device_dram = NULL;
-static sicm_device *device_knl_hbm = NULL;
-static sicm_device *device_ppc_hbm = NULL;
-#else
 static sicm_device_list device_dram = {0};
 static sicm_device_list device_knl_hbm = {0};
 static sicm_device_list device_ppc_hbm = {0};
-#endif
 #endif
 
 #if PAUSE_ON_ERROR
@@ -335,11 +329,7 @@ STATIC void unpack(char *packed_buffer,
 STATIC char* _generate_shm_name(int rank);
 STATIC reg_entry_t* _comex_malloc_local(size_t size);
 #if USE_SICM
-#if SICM_OLD
-STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device *device);
-#else
 STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list device);
-#endif
 int _comex_free_local_memdev(void *ptr);
 #endif
 STATIC void* _get_offset_memory(reg_entry_t *reg_entry, void *memory);
@@ -359,13 +349,8 @@ STATIC void* _shm_attach(const char *name, size_t size);
 #endif
 STATIC void* _shm_map(int fd, size_t size);
 #if USE_SICM
-#if SICM_OLD
-STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device *device);
-STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device *device);
-#else
 STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device_list device);
 STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list device);
-#endif
 STATIC void* _shm_map_arena(int fd, size_t size, sicm_arena arena);
 #endif
 STATIC int _set_affinity(int cpu);
@@ -587,23 +572,6 @@ int _comex_init(MPI_Comm comm)
 
 #if USE_SICM
     devices = sicm_init();
-#if SICM_OLD
-    for(i = 0; i < devices.count; i++) {
-        if (devices.devices[i].tag == SICM_DRAM) {
-            device_dram = &devices.devices[i];
-        }
-        if (devices.devices[i].tag == SICM_KNL_HBM) {
-            device_knl_hbm = &devices.devices[i];
-        }
-        if (devices.devices[i].tag == SICM_POWERPC_HBM) {
-            device_ppc_hbm = &devices.devices[i];
-        }
-    }
-    if (!device_dram) {
-      printf("Device DRAM not found\n");
-      exit(18);
-    }
-#else
    for(i =0; i < devices.count; ++i){
       sicm_device *curr = devices.devices[i];
       if(curr->tag == SICM_DRAM){
@@ -623,7 +591,6 @@ int _comex_init(MPI_Comm comm)
       printf("Device DRAM not found\n");
       exit(18);
    }
-#endif
 #endif
 
 #if ENABLE_SYSV
@@ -1485,13 +1452,8 @@ STATIC reg_entry_t* _comex_malloc_local(size_t size)
 
     /* register the memory locally */
 #if USE_SICM
-#if SICM_OLD 
-    reg_entry = reg_cache_insert(
-            g_state.rank, memory, size, name, memory, 0, NULL);
-#else
     reg_entry = reg_cache_insert(
             g_state.rank, memory, size, name, memory, 0, nill);
-#endif
 #else
 #if ENABLE_SYSV
     reg_entry = reg_cache_insert(
@@ -1512,11 +1474,7 @@ STATIC reg_entry_t* _comex_malloc_local(size_t size)
 }
 
 #if USE_SICM
-#if SICM_OLD
-STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device *device)
-#else
 STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list device)
-#endif
 {
     char *name = NULL;
     void *memory = NULL;
@@ -2526,11 +2484,7 @@ int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
 #endif
                     memory,0
 #if USE_SICM
-#if SICM_OLD
-                    ,NULL
-#else
                     ,nill
-#endif
 #endif
                   );
             if (is_notifier) {
@@ -2609,13 +2563,9 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
     int reg_entries_local_count = 0;
     reg_entry_t *reg_entries_local = NULL;
     int status = 0;
-#if SICM_OLD
-    sicm_device *idevice = NULL;
-#else
     sicm_device_list idevice;
     idevice.count = 0;
     idevice.devices = NULL;
-#endif
 
     printf("p[%d] calling comex_malloc_mem_dev\n",g_state.rank);
     /* preconditions */
@@ -5081,11 +5031,7 @@ STATIC void* _shm_create(const char *name, size_t size)
 }
 
 #if USE_SICM
-#if SICM_OLD
-STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device* device)
-#else
 STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device_list device)
-#endif
 {
     void *mapped = NULL;
     int fd = 0;
@@ -5119,11 +5065,7 @@ STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device_list 
 
     /* the file will be used for arena allocation,
      * so it should not be truncated here */
-#if SICM_OLD
-    sicm_arena arena = sicm_arena_create_mmapped(0, device, fd, 0, -1, 0);
-#else
     sicm_arena arena = sicm_arena_create_mmapped(0, 0, &device, fd, 0, -1, 0);
-#endif
     /* map into local address space */
     mapped = _shm_map_arena(fd, size, arena);
 
@@ -5197,11 +5139,7 @@ STATIC void* _shm_attach(const char *name, size_t size)
 #endif
 
 #if USE_SICM
-#if SICM_OLD
-STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device *device)
-#else
 STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list device)
-#endif
 {
     void *mapped = NULL;
     int fd = 0;
@@ -5218,11 +5156,7 @@ STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list 
         perror("_shm_attach_memdev: shm_open");
         comex_error("_shm_attach_memdev: shm_open", -1);
     }
-#if SICM_OLD
-    sicm_arena arena = sicm_arena_create_mmapped(0, device, fd, 0, -1, 0);
-#else
     sicm_arena arena = sicm_arena_create_mmapped(0, 0, &device, fd, 0, -1, 0);
-#endif
 
     /* map into local address space */
     mapped = _shm_map_arena(fd, size, arena);

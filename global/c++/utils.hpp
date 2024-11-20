@@ -42,7 +42,7 @@
 #ifndef UTILS_HPP
 #define UTILS_HPP
 
-#define PI                          (3.14159)
+#define PI                          (3.14159265)
 #define MAX_PRINT_NEDGE             (100000)
 
 // Read https://en.wikipedia.org/wiki/Linear_congruential_generator#Period_length

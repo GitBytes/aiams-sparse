@@ -40,7 +40,7 @@ double timebalance = 0.0;
 double timekernel = 0.0;
 double timecopy = 0.0;
 
-#define USE_SPMM
+//#define USE_SPMM
 
 INDPREC *numbatch;
 INDPREC *batchdispl;
@@ -107,6 +107,9 @@ double kernel_spmm(INDPREC l) {
    Dense_ReLU(nextfeat_s, tbias);
 #else
    NGA_Sprs_array_activate_ReLU64(nextfeat_s, tbias, &categories, &crbatch);
+//   char fbuf[128];
+//   sprintf(fbuf,"feature_level_%d.mm",l);
+//   NGA_Sprs_array_export(nextfeat_s,fbuf);
 #endif
    double t_activate = GA_Wtime()-tbeg;
    // Need to do something with categories

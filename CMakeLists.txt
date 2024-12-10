@@ -95,11 +95,16 @@ endif()
 option (MSG_COMMS_MPI "Using MPI runtime for communication" ON)
 option (ENABLE_ARMCI_MEM_OPTION "User option for managing memory" ON)
 option (ENABLE_CUDA_MEM "User option for CUDA memory" OFF)
+ga_option (ENABLE_RAPID OFF)
 option (F2C_HIDDEN_STRING_LENGTH_AFTER_ARGS "Fortran/C interface property" ON)
 
 message(STATUS "Checking MPI ...")
 find_package (MPI REQUIRED)
 set(GA_EXTRA_LIBS ${GA_EXTRA_LIBS} MPI::MPI_C)
+if (ENABLE_RAPID)
+  message(STATUS "Support for CXL device enabled")
+  set(GA_EXTRA_LIBS ${GA_EXTRA_LIBS} -L${RAPID_ROOT_DIR}/lib64 -lrapid)
+endif()
 
 include(${PROJECT_SOURCE_DIR}/cmake/ga-checks.cmake)
 

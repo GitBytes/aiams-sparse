@@ -1,9 +1,8 @@
 #ifndef _REG_CACHE_H_
 #define _REG_CACHE_H_
 
-#if USE_SICM
-#include <sicm_low.h>
-//#include <sicm_impl.h>
+#if USE_RAPID
+//#include <rapid.h>
 #endif
 #include <stddef.h>
 // #define ENABLE_SYSV
@@ -35,12 +34,9 @@ typedef struct _reg_entry_t {
 #else
     char name[SHM_NAME_SIZE];   /**< name of region */
 #endif
-#if USE_SICM
-#if SICM_OLD
-    sicm_device *device;         /**< pointer to SICM device */
-#else
-    sicm_device_list device;         /**< pointer to SICM device */
-#endif
+#if USE_RAPID
+//    mem_region_descriptor region;         /**< pointer to RAPID device */
+    void* region;
 #endif
 } reg_entry_t;
 
@@ -57,12 +53,9 @@ reg_entry_t *reg_cache_insert(int rank, void *buf, size_t len, const char *name,
     key_t key,
 #endif
     void *mapped, int use_dev
-#if USE_SICM
-#if SICM_OLD
-    ,sicm_device *device
-#else
-    ,sicm_device_list device
-#endif
+#if USE_RAPID
+//    ,mem_region_descriptor region
+    ,void* region
 #endif
     );
 reg_return_t reg_cache_delete(int rank, void *buf);

@@ -497,12 +497,9 @@ reg_cache_insert(int rank, void *buf, size_t len, const char *name,
 #endif
     void *mapped,
     int use_dev
-#if USE_SICM
-#if SICM_OLD
-    ,sicm_device *device
-#else
-    ,sicm_device_list device
-#endif
+#if USE_RAPID
+//    ,mem_region_descriptor region
+    ,void* region
 #endif
     )
 {
@@ -536,8 +533,8 @@ reg_cache_insert(int rank, void *buf, size_t len, const char *name,
 #endif
     node->mapped = mapped;
     node->next = NULL;
-#if USE_SICM
-    node->device = device;
+#if USE_RAPID
+    node->region = region;
 #endif
 
     /* push new entry to tail of linked list */

@@ -531,8 +531,15 @@ extern int comex_malloc(
  * @param[in] device character string describing memory device
  * @return COMEX_SUCCESS on success
  */
+#if USE_RAPID
+#if USE_XRAPID
 extern int comex_malloc_mem_dev(
         void **ptr_arr, size_t bytes, comex_group_t group, const char *device);
+#else
+extern int comex_malloc_mem_dev(
+        void **ptr_arr, size_t bytes, comex_group_t group);
+#endif
+#endif
 
 /**
  * Collective free of memory given the original local pointer.

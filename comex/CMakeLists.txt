@@ -77,6 +77,17 @@ elseif (MPI_PT)
   include_directories(AFTER src-mpi-pt)
 endif()
 
+if (ENABLE_RAPID AND NOT COMEX_NETWORK_MPI_PR)
+  message(FATAL_ERROR "Must use progress ranks runtime with RAPID library")
+endif()
+if (ENABLE_RAPID)
+  message(STATUS "Setting CXL parameters in COMEX")
+  set(RAPID_INCLUDE_DIR ${RAPID_ROOT_DIR}/include)
+  set(RAPID_LIB_DIR ${RAPID_ROOT_DIR}/lib64)
+  include_directories(AFTER ${RAPID_INCLUDE_DIR})
+  add_compile_definitions(USE_RAPID)
+endif()
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(comex-utils)
 

@@ -30,12 +30,6 @@
 
 /* 3rd party headers */
 #include <mpi.h>
-#if USE_RAPID
-#include <sicm_low.h>
-//#include <sicm_impl.h>
-sicm_device_list nill;
-
-#endif
 
 /* our headers */
 #include "comex.h"
@@ -43,6 +37,13 @@ sicm_device_list nill;
 #include "groups.h"
 #include "reg_cache.h"
 #include "acc.h"
+
+#define TEST_RAPID 1
+#if USE_RAPID
+#include <rapid.h>
+mem_region_descriptor nill = (mem_region_descriptor)0;
+rapid_handle _rapid_handle;
+#endif
 
 #define ENABLE_FTOK 1
 
@@ -200,7 +201,7 @@ static int COMEX_ENABLE_PUT_IOV = ENABLE_PUT_IOV;
 static int COMEX_ENABLE_GET_IOV = ENABLE_GET_IOV;
 static int COMEX_ENABLE_ACC_IOV = ENABLE_ACC_IOV;
 
-#if USE_RAPID
+#if USE_XRAPID
 static sicm_device_list devices = {0};
 static sicm_device_list device_dram = {0};
 static sicm_device_list device_knl_hbm = {0};
@@ -329,7 +330,11 @@ STATIC void unpack(char *packed_buffer,
 STATIC char* _generate_shm_name(int rank);
 STATIC reg_entry_t* _comex_malloc_local(size_t size);
 #if USE_RAPID
+#if USE_XRAPID
 STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list device);
+#else
+STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size);
+#endif
 int _comex_free_local_memdev(void *ptr);
 #endif
 STATIC void* _get_offset_memory(reg_entry_t *reg_entry, void *memory);
@@ -348,7 +353,7 @@ STATIC void* _shm_create(const char *name, size_t size);
 STATIC void* _shm_attach(const char *name, size_t size);
 #endif
 STATIC void* _shm_map(int fd, size_t size);
-#if USE_RAPID
+#if USE_XRAPID
 STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device_list device);
 STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list device);
 STATIC void* _shm_map_arena(int fd, size_t size, sicm_arena arena);
@@ -379,6 +384,9 @@ int _comex_init(MPI_Comm comm)
 
     /*MPI_Errhandler_set(MPI_COMM_WORLD, MPI_ERRORS_RETURN);*/
 
+#if USE_RAPID
+    _rapid_handle = rapid_initialize();
+#endif
 
     /* groups */
     comex_group_init(comm);
@@ -570,7 +578,7 @@ int _comex_init(MPI_Comm comm)
     nb_count_recv = 0;
     nb_count_recv_processed = 0;
 
-#if USE_RAPID
+#if USE_XRAPID
     devices = sicm_init();
    for(i =0; i < devices.count; ++i){
       sicm_device *curr = devices.devices[i];
@@ -799,9 +807,13 @@ int comex_finalize()
     fprintf(stderr, "[%d] after comex_group_finalize()\n", g_state.rank);
 
 #endif
-#if USE_RAPID
+#if USE_XRAPID
     sicm_fini();
 #endif
+#if USE_RAPID
+    rapid_finalize(_rapid_handle);
+#endif
+
 
 #if DEBUG_TO_FILE
     fclose(comex_trace_file);
@@ -1474,7 +1486,11 @@ STATIC reg_entry_t* _comex_malloc_local(size_t size)
 }
 
 #if USE_RAPID
+#if USE_XRAPID
 STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list device)
+#else
+STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
+#endif
 {
     char *name = NULL;
     void *memory = NULL;
@@ -1491,7 +1507,16 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list dev
 
     /* create my shared memory object */
     name = _generate_shm_name(g_state.rank);
+#if USE_XRAPID
     memory = _shm_create_memdev(name, size, device);
+#else
+    mem_region_descriptor region = rapid_create_region(_rapid_handle,name,
+        size, 7);
+    fam_status_t status = rapid_region_ptr(region, &memory);
+    if (status != FAM_NO_ERROR && status != FAM_UNSET) {
+      comex_error("_comex_malloc_local_memdev: failed to allocate region",-1);
+    }
+#endif
 #if DEBUG && DEBUG_VERBOSE
     fprintf(stderr, "[%d] _comex_malloc_local registering "
             "rank=%d mem=%p size=%lu name=%s mapped=%p\n",
@@ -1500,8 +1525,13 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size, sicm_device_list dev
 #endif
 
     /* register the memory locally */
+#if USE_XRAPID
     reg_entry = reg_cache_insert(
             g_state.rank, memory, size, name, memory, 1, device);
+#else
+    reg_entry = reg_cache_insert(
+            g_state.rank, memory, size, name, memory, 1, region);
+#endif
 
     if (NULL == reg_entry) {
         comex_error("_comex_malloc_local: reg_cache_insert", -1);
@@ -1689,6 +1719,7 @@ int _comex_free_local_memdev(void *ptr)
     /* find the registered memory */
     reg_entry = reg_cache_find(g_state.rank, ptr, 0);
 
+#if USE_XRAPID
     /* unmap the memory */
     sicm_free(ptr);
     retval = 0;
@@ -1703,6 +1734,9 @@ int _comex_free_local_memdev(void *ptr)
         perror("_comex_free_local_memdev: shm_unlink");
         comex_error("_comex_free_local_memdev: shm_unlink", retval);
     }
+#else
+    rapid_release_region(reg_entry->region);
+#endif
 
     /* delete the reg_cache entry */
     retval = reg_cache_delete(g_state.rank, ptr);
@@ -2305,6 +2339,7 @@ int comex_unlock(int mutex, int proc)
 int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
 {
 #if USE_RAPID && TEST_RAPID
+#if USE_XRAPID
     char cdevice[32];
 #  ifdef TEST_RAPID_DEV
     strcpy(cdevice,STR(TEST_RAPID_DEV));
@@ -2312,6 +2347,9 @@ int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
     strcpy(cdevice,"dram");
 #  endif
     return comex_malloc_mem_dev(ptrs, size, group, cdevice);
+#else
+    return comex_malloc_mem_dev(ptrs, size, group);
+#endif
 #else
     comex_igroup_t *igroup = NULL;
     reg_entry_t *reg_entries = NULL;
@@ -2546,8 +2584,12 @@ int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
 #endif
 }
 
+#if USE_XRAPID
 int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
         const char* device)
+#else
+int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
+#endif
 {
 #if (!defined(USE_RAPID) || !USE_RAPID)
     return comex_malloc(ptrs,size,group);
@@ -2563,11 +2605,12 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
     int reg_entries_local_count = 0;
     reg_entry_t *reg_entries_local = NULL;
     int status = 0;
+#if USE_XRAPID
     sicm_device_list idevice;
     idevice.count = 0;
     idevice.devices = NULL;
+#endif
 
-    printf("p[%d] calling comex_malloc_mem_dev\n",g_state.rank);
     /* preconditions */
     COMEX_ASSERT(ptrs);
 
@@ -2612,6 +2655,7 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
         reg_cache_nullify(&my_reg);
     }
     else {
+#if USE_XRAPID
       idevice = device_dram;
 
       if (!strncmp(device,"dram",4)) {
@@ -2622,6 +2666,9 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
         idevice = device_ppc_hbm;
       }
       my_reg = *_comex_malloc_local_memdev(sizeof(char)*size, idevice);
+#else
+      my_reg = *_comex_malloc_local_memdev(sizeof(char)*size);
+#endif
     }
 
 #if DEBUG && DEBUG_VERBOSE
@@ -2664,8 +2711,10 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
                 == g_state.hostid[my_world_rank]) {
             /* same SMP node, need to mmap */
             /* open remote shared memory object */
+#if USE_XRAPID
             void *memory = _shm_attach_memdev(reg_entries[i].name,
                 reg_entries[i].len, idevice);
+#endif
 #if DEBUG && DEBUG_VERBOSE
             fprintf(stderr, "[%d] comex_malloc registering "
                     "rank=%d buf=%p len=%lu name=%s map=%p\n",
@@ -2681,7 +2730,18 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
                     reg_entries[i].buf,
                     reg_entries[i].len,
                     reg_entries[i].name,
-                    memory, 1, idevice);
+#if USE_XRAPID
+                    memory,
+#else
+                    reg_entries[i].mapped,
+#endif
+                    1,
+#if USE_XRAPID
+                    idevice
+#else
+                    reg_entries[i].region
+#endif
+                    );
             if (is_notifier) {
                 /* does this need to be a memcpy?? */
                 reg_entries_local[reg_entries_local_count++] = reg_entries[i];
@@ -2700,7 +2760,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
 #endif
         }
     }
-
     /* assign the ptr array to return to caller */
     for (i=0; i<igroup->size; ++i) {
         ptrs[i] = reg_entries[i].buf;
@@ -3248,7 +3307,9 @@ int comex_free_dev(void *ptr, comex_group_t group)
 #endif
 
             /* free the memory */
+#if USE_XRAPID
             sicm_free(reg_entry->mapped);
+#endif
 
 #if DEBUG && DEBUG_VERBOSE
             fprintf(stderr, "[%d] comex_free_dev unmapped mapped memory in reg entry\n",
@@ -4593,9 +4654,11 @@ STATIC void _malloc_handler(
           void *memory;
 #if USE_RAPID
           if (reg_entries[i].use_dev) {
+#if USE_XRAPID
             printf("p[%d] attaching data in malloc_handler\n",g_state.rank);
             memory = _shm_attach_memdev(reg_entries[i].name, reg_entries[i].len,
                 reg_entries[i].device);
+#endif
           } else {
 #endif
 #if ENABLE_SYSV
@@ -4625,10 +4688,22 @@ STATIC void _malloc_handler(
 #if ENABLE_SYSV
                     reg_entries[i].key,
 #endif
+#if USE_RAPID
+#if USE_XRAPID
                     memory
+#else
+                    reg_entries[i].mapped
+#endif
+#else
+                    memory
+#endif
                     ,reg_entries[i].use_dev
 #if USE_RAPID
+#if USE_XRAPID
                     ,reg_entries[i].device
+#else
+                    ,reg_entries[i].region
+#endif
 #endif
 );
         }
@@ -4700,8 +4775,10 @@ STATIC void _free_handler(header_t *header, char *payload, int proc)
             /* unmap the memory */
 #if USE_RAPID
             if (reg_entry->use_dev) {
+#if USE_XRAPID
               sicm_free(reg_entry->mapped);
               retval = 0;
+#endif
             } else {
               retval = munmap(reg_entry->mapped, reg_entry->len);
             }
@@ -5030,7 +5107,7 @@ STATIC void* _shm_create(const char *name, size_t size)
 #endif
 }
 
-#if USE_RAPID
+#if USE_XRAPID
 STATIC void* _shm_create_memdev(const char *name, size_t size, sicm_device_list device)
 {
     void *mapped = NULL;
@@ -5138,7 +5215,7 @@ STATIC void* _shm_attach(const char *name, size_t size)
 }
 #endif
 
-#if USE_RAPID
+#if USE_XRAPID
 STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list device)
 {
     void *mapped = NULL;
@@ -5171,7 +5248,7 @@ STATIC void* _shm_attach_memdev(const char *name, size_t size, sicm_device_list 
 }
 #endif
 
-#if USE_RAPID
+#if USE_XRAPID
 STATIC void* _shm_map_arena(int fd, size_t size, sicm_arena arena)
 {
     void *memory = sicm_arena_alloc(arena, size);

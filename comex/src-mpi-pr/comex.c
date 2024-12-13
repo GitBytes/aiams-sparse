@@ -1512,6 +1512,7 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
 #else
     mem_region_descriptor region = rapid_create_region(_rapid_handle,name,
         size, 7);
+    rapid_wbinvd(_rapid_handle);
     fam_status_t status = rapid_region_ptr(region, &memory);
     if (status != FAM_NO_ERROR && status != FAM_UNSET) {
       comex_error("_comex_malloc_local_memdev: failed to allocate region",-1);
@@ -5977,6 +5978,10 @@ STATIC void nb_wait_for_all(nb_t *nb)
 #endif
 
     COMEX_ASSERT(NULL != nb);
+
+#if USE_RAPID
+    rapid_wbinvd(_rapid_handle);
+#endif
 
     /* fair processing of requests */
     while (NULL != nb->send_head || NULL != nb->recv_head) {

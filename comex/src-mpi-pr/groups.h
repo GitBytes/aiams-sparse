@@ -22,6 +22,9 @@ typedef struct {
     MPI_Comm node_comm;  /**< node comm; SMP ranks */
     int node_size;       /**< node comm size */
     int node_rank;       /**< node comm rank */
+#if USE_RAPID
+    int *dev_id;          /**< RAPID device ID for given rank*/
+#endif
 } comex_group_world_t;
 
 extern comex_group_world_t g_state;

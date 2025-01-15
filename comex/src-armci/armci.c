@@ -269,6 +269,11 @@ void PARMCI_GroupFence(ARMCI_Group *group)
   assert(COMEX_SUCCESS == rc);
 }
 
+void PARMCI_Flush_cache()
+{
+  comex_flush_cache();
+}
+
 
 void PARMCI_Barrier()
 {
@@ -401,6 +406,8 @@ long PARMCI_GetValueLong(void *src, int proc)
 
 int PARMCI_Init()
 {
+  int me;
+  MPI_Comm_rank(MPI_COMM_WORLD,&me);
     int rc = comex_init();
     assert(COMEX_SUCCESS == rc);
     rc = comex_group_comm(COMEX_GROUP_WORLD, &ARMCI_COMM_WORLD);

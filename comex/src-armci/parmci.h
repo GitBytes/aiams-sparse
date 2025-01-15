@@ -8,6 +8,7 @@ extern int    PARMCI_AccS(int optype, void *scale, void *src_ptr, int *src_strid
 extern int    PARMCI_AccV(int op, void *scale, armci_giov_t * darr, int len, int proc);
 extern void   PARMCI_AllFence();
 extern void   PARMCI_GroupFence(ARMCI_Group *group);
+extern void   PARMCI_Flush_cache();
 extern void   PARMCI_Barrier();
 extern int    PARMCI_Create_mutexes(int num);
 extern int    PARMCI_Destroy_mutexes();

@@ -105,13 +105,17 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
   void *d_val, *o_val;
   int size;
   int nskip = 5;
+  int wrank;
+  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
   if (me == 0) {
     printf("\n  Create sparse matrix of size %ld x %ld\n",dim,dim);
   }
 
   /* Create sparse matrix */
+  printf("p[%d] (setup_matrix) Got to 1\n",wrank);
   *s_a = NGA_Sprs_array_create64(dim, dim, type);
+  printf("p[%d] (setup_matrix) Got to 2\n",wrank);
 
   /* Determine column block set by me */
   jlo = dim*me/nprocs;
@@ -181,6 +185,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
   } else {
     onum = nskip-1;
   }
+  printf("p[%d] (setup_matrix) Got to 3\n",wrank);
   for (j=jlo; j<=jhi; j++) {
     NGA_Sprs_array_add_element64(*s_a,j,j,d_val);
     for (i=0; i<onum-1; i++) {
@@ -188,6 +193,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
       NGA_Sprs_array_add_element64(*s_a,idx,j,o_val);
     }
   }
+  printf("p[%d] (setup_matrix) Got to 4\n",wrank);
   /* create local array with same values */
   for (j=0; j<dim; j++) {
       memcpy(*a+size*(j+j*dim),d_val,size);
@@ -197,6 +203,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
     }
   }
 
+  printf("p[%d] (setup_matrix) Got to 5\n",wrank);
   if (NGA_Sprs_array_assemble(*s_a) && me == 0) {
     printf("\n  Sparse array assembly completed\n\n");
   }
@@ -744,17 +751,22 @@ int matrix_test(int type)
   double diff;
   int64_t lo[2],hi[2],tld[2];
   int all_ok = 1;
+  int wrank;
+  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
   
   /* create sparse matrix */
   setup_matrix(&s_a, &a, dim, type, 0);
 
   /* extract diagonal of s_a to g_d */
   tbeg = GA_Wtime();
+  printf("p[%d] (matrix_test) Got to 1\n",wrank);
   NGA_Sprs_array_get_diag(s_a, &g_d);
+  printf("p[%d] (matrix_test) Got to 2\n",wrank);
   time = GA_Wtime()-tbeg;
 
   /* check values of g_d to see if they are all 2 */
   NGA_Distribution64(g_d,me,&ilo,&ihi);
+  printf("p[%d] (matrix_test) Got to 3\n",wrank);
   ld = ihi-ilo;
   NGA_Access64(g_d,&ilo,&ihi,&ptr,&ld);
   ok = 1;
@@ -809,7 +821,9 @@ int matrix_test(int type)
     }
   }
   if (!ok) all_ok = 0;
+  printf("p[%d] (matrix_test) Got to 4\n",wrank);
   NGA_Destroy(g_d);
+  printf("p[%d] (matrix_test) Got to 5\n",wrank);
 
   /**
    * Test shift diagonal operation
@@ -839,11 +853,14 @@ int matrix_test(int type)
     ((double*)shift_val)[1] = 0.0;
   }
   tbeg = GA_Wtime();
+  printf("p[%d] (matrix_test) Got to 6\n",wrank);
   NGA_Sprs_array_shift_diag(s_a, shift_val);
+  printf("p[%d] (matrix_test) Got to 7\n",wrank);
   time = GA_Wtime()-tbeg;
 
   /* extract diagonal of s_a to g_d */
   NGA_Sprs_array_get_diag(s_a, &g_d);
+  printf("p[%d] (matrix_test) Got to 8\n",wrank);
 
   /* check values of g_d to see if they are all 3 */
   NGA_Distribution64(g_d,me,&ilo,&ihi);
@@ -900,7 +917,9 @@ int matrix_test(int type)
   if (!ok) all_ok = 0;
   NGA_Destroy(g_d);
 
+  printf("p[%d] (matrix_test) Got to 9\n",wrank);
   NGA_Sprs_array_destroy(s_a);
+  printf("p[%d] (matrix_test) Got to 10\n",wrank);
   free(shift_val);
   free(a);
 
@@ -2962,14 +2981,18 @@ int matrix_test(int type)
 int main(int argc, char **argv) {
   int me,nproc;
   int ok = 1;
+  int wrank;
 
   /**
-   * Initialize GA
+   * Initialize MPI
    */
   MP_INIT(argc,argv);
+  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
   /* Initialize GA */
+  printf("p[%d] (main) Got to 1\n",wrank);
   NGA_Initialize();
+  printf("p[%d] (main) Got to 2\n",wrank);
 
   me = GA_Nodeid();
   nproc = GA_Nnodes();

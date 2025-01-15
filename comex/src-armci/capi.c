@@ -55,6 +55,15 @@ void ARMCI_GroupFence(ARMCI_Group *group)
 
 
 #if HAVE_SYS_WEAK_ALIAS_PRAGMA
+#   pragma weak ARMCI_Flush_cache
+#endif
+void ARMCI_Flush_cache()
+{
+    PARMCI_Flush_cache();
+}
+
+
+#if HAVE_SYS_WEAK_ALIAS_PRAGMA
 #   pragma weak ARMCI_Barrier
 #endif
 void ARMCI_Barrier()

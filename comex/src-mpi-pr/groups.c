@@ -346,6 +346,7 @@ int comex_group_create(
                 int remote_leader = pid_list[remote_ldr_pos];
                 MPI_Comm peer_comm = *comm_parent;
                 int high = (local_ldr_pos<remote_ldr_pos)?0:1;
+                printf("p[%d] remote_leader: %d\n",g_state.rank,remote_leader);
                 status = MPI_Intercomm_create(
                         comm, 0, peer_comm, remote_leader, tag, &comm1);
                 COMEX_ASSERT(MPI_SUCCESS == status);
@@ -427,6 +428,9 @@ void comex_group_init(MPI_Comm comm)
 
     /* need to figure out which proc is master on each node */
     g_state.hostid = (long*)malloc(sizeof(long)*g_state.size);
+#if USE_RAPID
+    g_state.dev_id = (int*)malloc(sizeof(int)*g_state.size);
+#endif
     g_state.hostid[g_state.rank] = xgethostid();
     status = MPI_Allgather(MPI_IN_PLACE, 1, MPI_LONG,
             g_state.hostid, 1, MPI_LONG, g_state.comm);

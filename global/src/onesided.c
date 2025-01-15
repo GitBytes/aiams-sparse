@@ -2202,7 +2202,9 @@ void pnga_release(Integer g_a, Integer *lo, Integer *hi)
 #endif
 
 void pnga_release_update(Integer g_a, Integer *lo, Integer *hi)
-{}
+{
+   ARMCI_Flush_cache();
+}
 
 /**
  *  Release access to a block in a block-cyclic Global Array
@@ -2231,7 +2233,9 @@ void pnga_release_block(Integer g_a, Integer iblock)
 #endif
 
 void pnga_release_update_block(Integer g_a, Integer iblock)
-{}
+{
+  ARMCI_Flush_cache();
+}
 
 /**
  *  Release access to a block in a block-cyclic Global Array with proc grid
@@ -2253,7 +2257,9 @@ void pnga_release_block_grid(Integer g_a, Integer *index)
 #endif
 
 void pnga_release_update_block_grid(Integer g_a, Integer *index)
-{}
+{
+  ARMCI_Flush_cache(); 
+}
 
 /**
  *  Release access to data segment in a block-cyclic Global Array
@@ -2273,7 +2279,9 @@ void pnga_release_block_segment(Integer g_a, Integer iproc)
 #endif
 
 void pnga_release_update_block_segment(Integer g_a, Integer iproc)
-{}
+{
+  ARMCI_Flush_cache();
+}
 
 void gai_scatter_acc_local(Integer g_a, void *v,Integer *i,Integer *j,
                           Integer nv, void* alpha, Integer proc) 

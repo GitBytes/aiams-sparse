@@ -12,9 +12,8 @@
 
 /* 3rd party headers */
 #include <mpi.h>
-#if USE_SICM
-#include <sicm_low.h>
-//#include <sicm_impl.h>
+#if USE_RAPID
+#include <rapid.h>
 #endif
 
 /* our headers */
@@ -51,17 +50,9 @@
 #define XSTR(x) #x
 #define STR(x) XSTR(x)
 
-#if USE_SICM
-static sicm_device_list devices    = {0};
-#if SICM_OLD
-static sicm_device *device_dram    = NULL;
-static sicm_device *device_knl_hbm = NULL;
-static sicm_device *device_ppc_hbm = NULL;
-#else
-static sicm_device_list device_dram     = {0};
-static sicm_device_list device_knl_hbm  = {0};
-static sicm_device_list device_ppc_hbm  = {0};
-#endif
+#if USE_RAPID
+mem_region_descriptor nill = (mem_region_descriptor)0;
+rapid_handle _rapid_handle;
 #endif
 
 /* exported state */
@@ -77,6 +68,9 @@ static void release_remote_lock(int proc);
 static inline void acc(
         int datatype, int count, void *get_buf,
         void *src_ptr, long src_idx, void *scale);
+#if USE_RAPID
+static char* _generate_shm_name(int rank);
+#endif
 
 /* definitions needed to implement mutexes */
 MPI_Win *_mutex_list;
@@ -239,45 +233,8 @@ int comex_init()
     }
 #endif
 
-#if USE_SICM
-    devices = sicm_init();
-#if SICM_OLD
-    for(i = 0; i < devices.count; i++){
-      if(devices.devices[i].tag == SICM_DRAM){
-        device_dram = &(devices.devices[i]);
-      }
-      if(devices.devices[i].tag == SICM_KNL_HBM){
-        device_knl_hbm = &(devices.devices[i]);
-      }
-      if(devices.devices[i].tag == SICM_POWERPC_HBM){
-        device_ppc_hbm = &(devices.devices[i]);
-      }
-    }
-    if(!device_dram){
-      printf("Device DRAM not found\n");
-      exit(18);
-    }
-#else
-   for(i =0; i < devices.count; ++i){
-      sicm_device *curr = devices.devices[i];
-      if(curr->tag == SICM_DRAM){
-         device_dram.count = 1;
-         device_dram.devices = &devices.devices[i];
-      }
-      if (curr->tag == SICM_KNL_HBM) {
-         device_knl_hbm.count = 1;
-         device_knl_hbm.devices = &devices.devices[i];
-      }
-      if (curr->tag == SICM_POWERPC_HBM) {
-         device_ppc_hbm.count = 1;
-         device_ppc_hbm.devices = &devices.devices[i];
-      }
-   }
-   if(device_dram.devices == NULL){
-      printf("Device DRAM not found\n");
-      exit(18);
-   }
-#endif
+#if USE_RAPID
+   _rapid_handle = rapid_initialize();
 #endif
 
 
@@ -1934,6 +1891,67 @@ int comex_barrier(comex_group_t group)
     return COMEX_SUCCESS;
 }
 
+#if USE_RAPID
+static char* _generate_shm_name(int rank)
+{
+    int snprintf_retval = 0;
+    /* /cmxUUUUUUUUUUPPPPPPPPPPCCCCCCN */
+    /* 0000000001111111111222222222233 */
+    /* 1234567890123456789012345678901 */
+    char *name = NULL;
+    static const unsigned int limit = 62;
+    static const char letters[] = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static unsigned int counter[6] = {0};
+
+    COMEX_ASSERT(rank >= 0);
+    name = malloc(SHM_NAME_SIZE*sizeof(char));
+    COMEX_ASSERT(name);
+    if (counter[0] == 0 && counter[1] == 0 && counter[2] == 0
+        && counter[3] == 0 && counter[4] == 0 && counter[5] == 0) {
+      int n = rank;
+      counter[0] = n%limit;
+      n = (n-counter[0])/limit;
+      counter[1] = n%limit;
+      n = (n-counter[1])/limit;
+      counter[2] = n%limit;
+      n = (n-counter[2])/limit;
+      counter[3] = n%limit;
+      n = (n-counter[3])/limit;
+      counter[4] = n%limit;
+      n = (n-counter[4])/limit;
+      counter[5] = n%limit;
+    }
+    snprintf_retval = snprintf(name, SHM_NAME_SIZE,
+#if ENABLE_SYSV
+            "/cmx%010u%010u%c%c%c%c%c%c", getuid()+token_counter, getpid(),
+#else
+            "/cmx%010u%010u%c%c%c%c%c%c", getuid(), getpid(),
+#endif
+            letters[counter[5]],
+            letters[counter[4]],
+            letters[counter[3]],
+            letters[counter[2]],
+            letters[counter[1]],
+            letters[counter[0]]);
+    COMEX_ASSERT(snprintf_retval < (int)SHM_NAME_SIZE);
+    name[SHM_NAME_SIZE-1] = '\0';
+    ++counter[0];
+        if (counter[0] >= limit) { ++counter[1]; counter[0] = 0; }
+    if (counter[1] >= limit) { ++counter[2]; counter[1] = 0; }
+    if (counter[2] >= limit) { ++counter[3]; counter[2] = 0; }
+    if (counter[3] >= limit) { ++counter[4]; counter[3] = 0; }
+    if (counter[4] >= limit) { ++counter[5]; counter[4] = 0; }
+    if (counter[5] >= limit) {
+        comex_error("_generate_shm_name: too many names generated", -1);
+    }
+#if DEBUG
+    fprintf(stderr, "[%d] _generate_shm_name(%d)=%s\n",
+            g_state.rank, rank, name);
+#endif
+
+    return name;
+}
+#endif
 
 void *comex_malloc_local(size_t size)
 {
@@ -1944,13 +1962,13 @@ void *comex_malloc_local(size_t size)
     MPI_Aint tsize;
     int ierr;
     tsize = size;
-#if USEX_SICM
+#if USEX_RAPID
     sicm_device_list *idevice = &device_dram;
 
-#if TEST_SICM
+#if TEST_RAPID
     char cdevice[32];
-#ifdef TEST_SICM_DEV
-    strcpy(cdevice, STR(TEST_SICM_DEV));
+#ifdef TEST_RAPID_DEV
+    strcpy(cdevice, STR(TEST_RAPID_DEV));
     if (!strncmp(cdevice, "knl_hbm", 7)){
        idevice = &device_knl_hbm;
     }else if (!strncmp(cdevice, "ppc_hbm", 7)){
@@ -1978,7 +1996,7 @@ int comex_free_local(void *ptr)
 {
     if (ptr != NULL) {
       int ierr;
-#if USEX_SICM
+#if USEX_RAPID
       sicm_free(ptr);
 #else
       ierr = MPI_Free_mem(ptr);
@@ -2022,8 +2040,8 @@ int comex_finalize()
     free(nb_list);
 #endif
 
-#if USE_SICM
-    sicm_fini();
+#if USE_RAPID
+    rapid_finalize(_rapid_handle);
 #endif    
 
     return COMEX_SUCCESS;
@@ -3251,10 +3269,10 @@ int comex_unlock(int mutex, int proc)
 
 int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
 {
-#if USE_SICM && TEST_SICM
+#if USE_RAPID && TEST_RAPID
   char cdevice[32];
-#  ifdef TEST_SICM_DEV
-  strcpy(cdevice,STR(TEST_SICM_DEV));
+#  ifdef TEST_RAPID_DEV
+  strcpy(cdevice,STR(TEST_RAPID_DEV));
 #  else
   strcpy(cdevice,"dram");
 #  endif
@@ -3345,31 +3363,21 @@ int comex_malloc(void *ptrs[], size_t size, comex_group_t group)
 #endif
 }
 
-int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
-        const char* device)
+int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
 {
-#if (!defined(USE_SICM) || !USE_SICM)
+#if (!defined(USE_RAPID) || !USE_RAPID)
     return comex_malloc(ptrs,size,group);
 #else
     comex_igroup_t *igroup = NULL;
     reg_entry_t *reg_entries = NULL;
     MPI_Comm comm = MPI_COMM_NULL;
+    char *name = NULL;
+    void *memory = NULL;
     int i, ierr;
     int comm_rank = -1;
     int comm_size = -1;
     int tsize;
     reg_entry_t src;
-
-    /* This will become more complicated */
-    sicm_device_list *idevice = &device_dram;
-
-    if (!strncmp(device,"dram",4)) {
-      idevice = &device_dram;
-    } else if (!strncmp(device,"knl_hbm",7)) {
-      idevice = &device_knl_hbm;
-    } else if (!strncmp(device,"ppc_hbm",7)) {
-      idevice = &device_ppc_hbm;
-    }
 
     igroup = comex_get_igroup_from_group(group);
 
@@ -3403,12 +3411,15 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
     } else {
       tsize = 8;
     }
-    sicm_arena arena = sicm_arena_create(0, 0, idevice);
-    reg_entries[comm_rank].buf = sicm_arena_alloc(arena, size);
-    if(!(reg_entries[comm_rank].buf)){
-        fprintf(stderr, "Error in allocating the pool\n");
-        exit(11);
+
+    name = _generate_shm_name(l_state.rank);
+    mem_region_descriptor region = rapid_create_region(_rapid_handle,name,size,7);
+    fam_status_t status = rapid_region_ptr(region, &memory);
+    if (status != FAM_NO_ERROR && status != FAM_UNSET) {
+      comex_error("comex_malloc_mem_dev: failed to allocate region",-1);
     }
+    reg_entries[comm_rank].buf = memory;
+    free(name);
     MPI_Win_create(reg_entries[comm_rank].buf,tsize,1,MPI_INFO_NULL,comm,
         &reg_entries[comm_rank].win);
 
@@ -3435,7 +3446,7 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
       }
       /* probably want to use commicator rank instead of world rank*/
       reg_win_insert(world_rank,  reg_entries[i].buf, reg_entries[i].len,
-          reg_entries[i].win, igroup);
+          reg_entries[i].win, igroup, region);
     }
     comex_igroup_add_win(group,reg_entries[comm_rank].win);
 
@@ -3450,7 +3461,7 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group,
 
 int comex_free(void *ptr, comex_group_t group)
 {
-#if USE_SICM && TEST_SICM
+#if USE_RAPID && TEST_RAPID
     return comex_free_dev(ptr, group);
 #else
     comex_igroup_t *igroup = NULL;
@@ -3524,7 +3535,7 @@ int comex_free(void *ptr, comex_group_t group)
 
 int comex_free_dev(void *ptr, comex_group_t group)
 {
-#if (!defined(USE_SICM) || !USE_SICM)
+#if (!defined(USE_RAPID) || !USE_RAPID)
     return comex_free(ptr,group);
 #else
     comex_igroup_t *igroup = NULL;
@@ -3549,6 +3560,7 @@ int comex_free_dev(void *ptr, comex_group_t group)
     comex_group_translate_world(group,comm_rank,&world_rank);
     reg_win = reg_win_find(world_rank, ptr, 0);
     window = reg_win->win;
+    rapid_release_region(reg_win->region);
 
 #ifndef USE_MPI_WIN_ALLOC
     /* Save pointer to memory */
@@ -3653,4 +3665,3 @@ static inline void acc(
 #undef IADD_SCALE_REG
 #undef IADD_SCALE_CPL
 }
-

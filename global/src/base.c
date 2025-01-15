@@ -320,9 +320,11 @@ void pnga_initialize()
     Integer  i, j,nproc, nnode, zero;
     int bytes;
     GA_Internal_Threadsafe_Lock();
+    int wrank;
 #ifdef MSG_COMMS_MPI
         MPI_Comm comm;
 #endif
+        MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
     if(GAinitialized)
     {

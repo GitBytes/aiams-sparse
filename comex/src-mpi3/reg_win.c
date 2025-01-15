@@ -516,11 +516,16 @@ reg_win_find_intersection(int rank, void *buf, int len)
  * @param len size of memory allocation
  * @param win MPI window for memory allocation
  * @param group group associated with memory allocation
+ * @param region pointer to RAPID device
  *
  * @return return new entry in linked list
  */
 reg_entry_t*
-reg_win_insert(int rank, void *buf, int len, MPI_Win win, comex_igroup_t *group)
+reg_win_insert(int rank, void *buf, int len, MPI_Win win, comex_igroup_t *group
+#if USE_RAPID
+    , void* region
+#endif
+    )
 {
     reg_entry_t *node = NULL;
 
@@ -549,6 +554,9 @@ reg_win_insert(int rank, void *buf, int len, MPI_Win win, comex_igroup_t *group)
     node->win = win;
     node->igroup = group;
     node->next = NULL;
+#if USE_RAPID
+    node->region = region;
+#endif
 
     /* push new entry to tail of linked list */
     if (NULL == reg_win[rank]) {

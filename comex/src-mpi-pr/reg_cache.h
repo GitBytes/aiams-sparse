@@ -37,6 +37,7 @@ typedef struct _reg_entry_t {
 #if USE_RAPID
 //    mem_region_descriptor region;         /**< pointer to RAPID device */
     void* region;
+    int dev_id;                             /**< ID of rapid device */
 #endif
 } reg_entry_t;
 
@@ -56,6 +57,7 @@ reg_entry_t *reg_cache_insert(int rank, void *buf, size_t len, const char *name,
 #if USE_RAPID
 //    ,mem_region_descriptor region
     ,void* region
+    ,int device
 #endif
     );
 reg_return_t reg_cache_delete(int rank, void *buf);

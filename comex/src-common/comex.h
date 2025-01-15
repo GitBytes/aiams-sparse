@@ -594,6 +594,11 @@ extern int comex_fence_proc(int proc, comex_group_t group);
 extern int comex_fence_all(comex_group_t group);
 
 /**
+ * Flush the device cache
+ */
+void comex_flush_cache();
+
+/**
  * Collectively create num locks locally.
  *
  * Remote procs may create a different number of locks, including zero.

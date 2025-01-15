@@ -310,7 +310,10 @@ logical pnga_sprs_array_assemble(Integer s_a)
   int64_t max_nnz;
   Integer *row_nnz;
   Integer nnz;
+  int wrank;
+  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
+  printf("p[%d] (assemble) Got to 1\n",wrank);
   /* set variable that distinguishes between long and ints for indices */
   if (SPA[hdl].idx_size == sizeof(int64_t)) {
     longidx = 1;
@@ -363,11 +366,13 @@ logical pnga_sprs_array_assemble(Integer s_a)
      *    iblk: column block index
      * Indices in bounding block are unit based.
      */
+  printf("p[%d] (assemble) Got to 2\n",wrank);
     g_blk = pnga_create_handle();
     pnga_set_pgroup(g_blk,SPA[hdl].grp);
     pnga_set_data(g_blk,three,dims,C_LONG);
     pnga_set_chunk(g_blk,chunk);
     if (!pnga_allocate(g_blk)) ret = 0;
+  printf("p[%d] (assemble) Got to 3\n",wrank);
     SPA[hdl].g_blk = g_blk;
     row_info = (int64_t*)malloc(7*nproc*sizeof(int64_t));
   }
@@ -380,7 +385,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
   pnga_set_data(g_offset,one,&nproc,C_LONG);
   pnga_set_pgroup(g_offset,SPA[hdl].grp);
   if (!pnga_allocate(g_offset)) ret = 0;
+  printf("p[%d] (assemble) Got to 4\n",wrank);
   pnga_zero(g_offset);
+  printf("p[%d] (assemble) Got to 5\n",wrank);
   offset = (int64_t*)malloc(nproc*sizeof(int64_t));
   for (i=0; i<nproc; i++) offset[i] = 0;
   for (i=0; i<nproc; i++) {
@@ -400,7 +407,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
   /* internal indices are unit based */
   ilo = 1;
   ihi = nproc;
+  printf("p[%d] (assemble) Got to 6\n",wrank);
   pnga_get(g_offset,&ilo,&ihi,size,&nproc);
+  printf("p[%d] (assemble) Got to 7\n",wrank);
 
   /* we now know how much data is on all processors (size) and have an offset on
    * remote processors that we can use to store data from this processor. Start by
@@ -439,6 +448,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
   pnga_set_irreg_distr(SPA[hdl].g_i,map,&nproc);
   if (!pnga_allocate(SPA[hdl].g_i)) ret = 0;
 
+  printf("p[%d] (assemble) Got to 8 totalvals: %d\n",wrank,totalvals);
   /* fill up global arrays with data */
   for (i=0; i<nproc; i++) {
     iproc = (i+me)%nproc;
@@ -482,13 +492,19 @@ logical pnga_sprs_array_assemble(Integer s_a)
       lo += (Integer)offset[iproc];
       hi = lo+count[iproc]-1;
       if (hi>=lo) {
+  printf("p[%d] (assemble) Got to 8a lo: %d hi: %d\n",wrank,(int)lo,(int)hi);
         pnga_put(SPA[hdl].g_data,&lo,&hi,vbuf,&count[iproc]);
+  printf("p[%d] (assemble) Got to 8b\n",wrank);
         if (longidx) {
           pnga_put(SPA[hdl].g_i,&lo,&hi,ilbuf,&count[iproc]);
+  printf("p[%d] (assemble) Got to 8c\n",wrank);
           pnga_put(SPA[hdl].g_j,&lo,&hi,jlbuf,&count[iproc]);
+  printf("p[%d] (assemble) Got to 8d\n",wrank);
         } else {
           pnga_put(SPA[hdl].g_i,&lo,&hi,ibuf,&count[iproc]);
+  printf("p[%d] (assemble) Got to 8e\n",wrank);
           pnga_put(SPA[hdl].g_j,&lo,&hi,jbuf,&count[iproc]);
+  printf("p[%d] (assemble) Got to 8f\n",wrank);
         }
       }
       free(vbuf);
@@ -506,11 +522,13 @@ logical pnga_sprs_array_assemble(Integer s_a)
   free(SPA[hdl].idx);
   free(SPA[hdl].jdx);
   free(SPA[hdl].val);
+  printf("p[%d] (assemble) Got to 9\n",wrank);
   
   /* All data has been moved so that each process has a row block of the sparse
    * matrix. Now need to organize data within each process into column blocks.
    * Start by binning data by column index */
   pnga_distribution(SPA[hdl].g_data,me,&lo,&hi);
+  printf("p[%d] (assemble) Got to 9a\n",wrank);
   free(list);
   nvals = hi - lo + 1;
   list = (Integer*)malloc(nvals*sizeof(Integer));
@@ -522,6 +540,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
   }
   if (lo <= hi) {
     if (longidx) {
+  printf("p[%d] (assemble) Got to 9b\n",wrank);
       pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jldx,&ld);
       for (i=0; i<nvals; i++) {
         iproc = (((Integer)jldx[i])*nproc)/jdim;
@@ -531,6 +550,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
         top[iproc] = i;
       }
     } else {
+  printf("p[%d] (assemble) Got to 9c\n",wrank);
       pnga_access_ptr(SPA[hdl].g_j,&lo,&hi,&jsdx,&ld);
       for (i=0; i<nvals; i++) {
         iproc = (((Integer)jsdx[i])*nproc)/jdim;
@@ -540,7 +560,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
         top[iproc] = i;
       }
     }
+  printf("p[%d] (assemble) Got to 9d\n",wrank);
     pnga_release(SPA[hdl].g_j,&lo,&hi);
+  printf("p[%d] (assemble) Got to 9e\n",wrank);
   }
   /* find out how many column blocks have data */
   ncnt = 0;
@@ -572,6 +594,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
   }
   ncnt = 0;
   icnt = 0;
+  printf("p[%d] (assemble) Got to 9f\n",wrank);
   for (i=0; i<nproc; i++) {
     Integer j = top[i];
     if (j >= 0) {
@@ -614,6 +637,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
   if (lo <= hi) {
     pnga_release(SPA[hdl].g_i,&lo,&hi);
   }
+  printf("p[%d] (assemble) Got to 10\n",wrank);
   /* Values have all been sorted into column blocks within the row block. Now
    * need to sort them by row. Start by evaluating lower and upper row indices */
   SPA[hdl].ilo = (SPA[hdl].idim*me)/nproc;
@@ -664,7 +688,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
     pnga_set_data(SPA[hdl].g_i,one,&nvals,C_INT);
   }
   pnga_set_irreg_distr(SPA[hdl].g_i,map,&nproc);
+  printf("p[%d] (assemble) Got to 10a\n",wrank);
   if (!pnga_allocate(SPA[hdl].g_i)) ret = 0;
+  printf("p[%d] (assemble) Got to 10b\n",wrank);
   pnga_distribution(SPA[hdl].g_i,me,&lo,&hi);
   /*
   printf("p[%ld] Distribution on g_i lo: %ld hi: %ld\n",me,lo,hi);
@@ -768,6 +794,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
     SPA[hdl].offset[i] = ncnt;
     ncnt += SPA[hdl].blksize[i];
   }
+  printf("p[%d] (assemble) Got to 11\n",wrank);
   /* Find maximum number of non-zeros per row on this processors */
   max_nnz = 0;
   for (i=0; i<nrows; i++) {
@@ -845,6 +872,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
     }
     row_info[i*7+6] = iblk;
   }
+  printf("p[%d] (assemble) Got to 12\n",wrank);
   /* copy data in row info to g_blk */
   {
     Integer tlo[3], thi[3], tld[2];
@@ -879,6 +907,7 @@ logical pnga_sprs_array_assemble(Integer s_a)
     printf("  Creating sparse matrix with %ld non-zeros\n",(long)nnz);
   }
   */
+  printf("p[%d] (assemble) Got to 13\n",wrank);
   return ret;
 }
 
@@ -1607,6 +1636,8 @@ void pnga_sprs_array_get_diag(Integer s_a, Integer *g_d)
   Integer i, j;
   void *diag, *vptr;
   char op[2];
+  int wrank;
+  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
   /* Get row distribution of matrix */
   map = (Integer*)malloc((nproc+1)*sizeof(Integer));
   for (iproc=0; iproc<nproc+1; iproc++) map[iproc] = 0;
@@ -1621,12 +1652,15 @@ void pnga_sprs_array_get_diag(Integer s_a, Integer *g_d)
   }
   /* Create array to hold diagonal */
   *g_d = pnga_create_handle();
+  printf("p[%d] (get_diag) Got to 1\n",wrank);
   pnga_set_data(*g_d,one,&SPA[hdl].idim,SPA[hdl].type);
   pnga_set_irreg_distr(*g_d,map,&nproc);
   pnga_allocate(*g_d);
+  printf("p[%d] (get_diag) Got to 2\n",wrank);
   /* zero all elements. If diagonal element is not found for a row, then it
    * must be zero */
   pnga_zero(*g_d);
+  printf("p[%d] (get_diag) Got to 3\n",wrank);
   pnga_distribution(*g_d,me,&lo,&hi);
   pnga_access_ptr(*g_d, &lo, &hi, &diag, &one);
   /* extract diagonal elements */
@@ -1682,6 +1716,7 @@ void pnga_sprs_array_get_diag(Integer s_a, Integer *g_d)
     }
   }
   free(map);
+  printf("p[%d] (get_diag) Got to 4\n",wrank);
   pnga_release_update(*g_d, &lo, &hi);
   pnga_pgroup_sync(grp);
 }

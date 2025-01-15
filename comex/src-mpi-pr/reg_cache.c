@@ -500,6 +500,7 @@ reg_cache_insert(int rank, void *buf, size_t len, const char *name,
 #if USE_RAPID
 //    ,mem_region_descriptor region
     ,void* region
+    ,int device
 #endif
     )
 {
@@ -527,6 +528,7 @@ reg_cache_insert(int rank, void *buf, size_t len, const char *name,
     node->buf = buf;
     node->len = len;
     node->use_dev = use_dev;
+    node->dev_id = device;
     (void)memcpy(node->name, name, SHM_NAME_SIZE);
 #if ENABLE_SYSV
     node->key = key;

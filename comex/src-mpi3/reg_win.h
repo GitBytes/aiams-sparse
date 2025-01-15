@@ -21,6 +21,9 @@ typedef struct _reg_entry_t {
     int rank;                   /**< rank where this region lives */
     void *buf;                  /**< starting address of region */
     size_t len;                 /**< length of region */
+#if USE_RAPID
+    void *region                /**< pointer to RAPID device >**/
+#endif
     struct _reg_entry_t *next;  /**< next memory region in list */
 } reg_entry_t;
 

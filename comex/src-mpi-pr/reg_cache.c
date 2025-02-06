@@ -576,6 +576,8 @@ reg_cache_delete(int rank, void *buf)
     reg_return_t status = RR_FAILURE;
     reg_entry_t *runner = NULL;
     reg_entry_t *previous_runner = NULL;
+    int wrank;
+    MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
 #if DEBUG
     printf("[%d] reg_cache_delete(rank=%d, buf=%p)\n",
@@ -613,6 +615,11 @@ reg_cache_delete(int rank, void *buf)
     }
 
     status = reg_entry_destroy(rank, runner);
+    if (reg_cache_find(rank, buf, 0) == NULL) {
+      printf("p[%d] (reg_cache_delete) buf: %p rank: %d is deleted\n",wrank,buf,rank);
+    } else {
+      printf("p[%d] (reg_cache_delete) buf: %p rank: %d still present\n",wrank,buf,rank);
+    }
 
     return status;
 }

@@ -207,6 +207,7 @@ void setup_matrix(int *s_a, void **a, int64_t dim, int type, int flag)
   if (NGA_Sprs_array_assemble(*s_a) && me == 0) {
     printf("\n  Sparse array assembly completed\n\n");
   }
+  printf("p[%d] (setup_matrix) Got to 6\n",wrank);
   free(d_val);
   free(o_val);
 }
@@ -3007,6 +3008,7 @@ int main(int argc, char **argv) {
   if (me == 0) {
     printf("\nTesting matrices of type int\n");
   }
+  printf("p[%d] (main) Got to 3\n",wrank);
   ok = ok &&  matrix_test(C_INT);
 
 #if 1

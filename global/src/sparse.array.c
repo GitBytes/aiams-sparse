@@ -665,7 +665,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
 
   nrows = SPA[hdl].ihi - SPA[hdl].ilo + 1;
   /* Resize the i-index array to account for row blocks */
+  printf("p[%d] (assemble) Got to 10a\n",wrank);
   pnga_destroy(SPA[hdl].g_i);
+  printf("p[%d] (assemble) Got to 10b\n",wrank);
   /* Calculate number of row values that will need to be stored. Add an extra
    * row to account for the total number of rows in the column block */
   for (i=0; i<nproc; i++) {
@@ -688,9 +690,9 @@ logical pnga_sprs_array_assemble(Integer s_a)
     pnga_set_data(SPA[hdl].g_i,one,&nvals,C_INT);
   }
   pnga_set_irreg_distr(SPA[hdl].g_i,map,&nproc);
-  printf("p[%d] (assemble) Got to 10a\n",wrank);
+  printf("p[%d] (assemble) Got to 10c\n",wrank);
   if (!pnga_allocate(SPA[hdl].g_i)) ret = 0;
-  printf("p[%d] (assemble) Got to 10b\n",wrank);
+  printf("p[%d] (assemble) Got to 10d\n",wrank);
   pnga_distribution(SPA[hdl].g_i,me,&lo,&hi);
   /*
   printf("p[%ld] Distribution on g_i lo: %ld hi: %ld\n",me,lo,hi);

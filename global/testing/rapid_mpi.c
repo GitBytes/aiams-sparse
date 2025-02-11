@@ -10,7 +10,8 @@
 
 #include <rapid.h>
 
-#define NDIM 4096
+#define NDIM 8388608
+//#define NDIM 4096
 #define TAG 27624
 
 int main(int argc, char **argv) {
@@ -19,7 +20,7 @@ int main(int argc, char **argv) {
   void *memory;
   int two, dims[2];
   int lo[2],hi[2];
-  int me, nproc, nghbr, isrc, tag;
+  int me, nproc, nghbr_s, nghbr_r, isrc, tag;
   int nelems, size, ldx, ldy;
   int i, j, idx;
   int ok; 
@@ -28,6 +29,7 @@ int main(int argc, char **argv) {
   fam_status_t status;
   char name[31];
   int i1,i2,i3,i4,i5,i6;
+  void **ptrs;
   MPI_Status mpi_status;
   MPI_Request request;
 
@@ -36,11 +38,13 @@ int main(int argc, char **argv) {
 
   MPI_Comm_rank(MPI_COMM_WORLD,&me);
   MPI_Comm_size(MPI_COMM_WORLD,&nproc);
-  nghbr = (me+1)%nproc;
-  isrc = (me-1);
+  nghbr_s = (me+2)%nproc;
+  nghbr_r = me-1;
+  if (nghbr_r == -1) nghbr_r = nproc-1;
+  isrc = (nghbr_r-1);
   if (isrc == -1) isrc = nproc-1;
   if (me == 0) {
-    printf("\nExecuting on %d processesors\n",nproc);
+    printf("\nExecuting on %d processors\n",nproc);
   }
   /* Allocate some data on CXL device */
   _rapid_handle = rapid_initialize();
@@ -61,25 +65,38 @@ int main(int argc, char **argv) {
   size = NDIM*sizeof(int);
   region = rapid_create_region(_rapid_handle,name,size,7);
   status = rapid_region_ptr(region, &memory);
-  iptr = (int*)memory;
+  ptrs = (void**)malloc(nproc*sizeof(void*));
+  for (i=0; i<nproc; i++) ptrs[i] = NULL;
+  ptrs[me] = memory;
+  MPI_Allgather(MPI_IN_PLACE,sizeof(void*),MPI_CHAR,ptrs,
+      sizeof(void*),MPI_CHAR,MPI_COMM_WORLD);
+  if (me == 0) {
+    for (i=0; i<nproc; i++) {
+      printf("allocation on process %d: %p\n",i,ptrs[i]);
+    }
+  }
+  iptr = (int*)ptrs[nghbr_r];
   printf("p[%d] iptr: %p\n",me,iptr);
 
   /* initialize data in rapid allocation using send/recv */
   buf = (int*)malloc(NDIM*sizeof(int));
   for (i=0; i<NDIM; i++) {
-    buf[i] = nghbr*NDIM+i;
+    buf[i] = nghbr_s*NDIM+i;
   }
   /* prepost receive */
   printf("p[%d] posting receive from %d\n",me,isrc);
   MPI_Irecv(iptr,NDIM,MPI_INT,isrc,TAG,MPI_COMM_WORLD,&request);
   /* send data */
-  printf("p[%d] sending data to %d\n",me,nghbr);
-  MPI_Send(buf,NDIM,MPI_INT,nghbr,TAG,MPI_COMM_WORLD);
+  printf("p[%d] sending data to %d\n",me,nghbr_s);
+  MPI_Send(buf,NDIM,MPI_INT,nghbr_s,TAG,MPI_COMM_WORLD);
   /* complete data exchange */
-  printf("p[%d] completing receive\n",me);
+  printf("p[%d] completing receive on %d\n",me,nghbr_r);
   MPI_Wait(&request,&mpi_status);
 
+  rapid_flush_fence_producer(_rapid_handle,iptr,(size_t)size);
+  MPI_Barrier(MPI_COMM_WORLD);
   /* check values */
+  printf("p[%d] checking values\n",me);
   ok = 1;
   for (i=0; i<NDIM; i++) {
     if (iptr[i] != me*NDIM+i && ok) {
@@ -94,5 +111,8 @@ int main(int argc, char **argv) {
     printf("Test FAILS on process %d\n",me);
   }
 
+  rapid_release_region(region);
+  free(buf);
+  free(ptrs);
   MPI_Finalize();
 }

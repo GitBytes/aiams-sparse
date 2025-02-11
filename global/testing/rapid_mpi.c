@@ -20,7 +20,7 @@ int main(int argc, char **argv) {
   void *memory;
   int two, dims[2];
   int lo[2],hi[2];
-  int me, nproc, nghbr_s, nghbr_r, isrc, tag;
+  int me, nproc, nghbr_s, nghbr_r, isrc, nghbr, tag;
   int nelems, size, ldx, ldy;
   int i, j, idx;
   int ok; 
@@ -38,6 +38,7 @@ int main(int argc, char **argv) {
 
   MPI_Comm_rank(MPI_COMM_WORLD,&me);
   MPI_Comm_size(MPI_COMM_WORLD,&nproc);
+  nghbr = (me+1)%nproc;
   nghbr_s = (me+2)%nproc;
   nghbr_r = me-1;
   if (nghbr_r == -1) nghbr_r = nproc-1;
@@ -81,7 +82,7 @@ int main(int argc, char **argv) {
   /* initialize data in rapid allocation using send/recv */
   buf = (int*)malloc(NDIM*sizeof(int));
   for (i=0; i<NDIM; i++) {
-    buf[i] = nghbr_s*NDIM+i;
+    buf[i] = nghbr*NDIM+i;
   }
   /* prepost receive */
   printf("p[%d] posting receive from %d\n",me,isrc);
@@ -98,6 +99,7 @@ int main(int argc, char **argv) {
   /* check values */
   printf("p[%d] checking values\n",me);
   ok = 1;
+  iptr = (int*)ptrs[me];
   for (i=0; i<NDIM; i++) {
     if (iptr[i] != me*NDIM+i && ok) {
       printf("p[%d] Mismatch value expected: %d actual: %d\n",me,

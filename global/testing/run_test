@@ -1,0 +1,10 @@
+mpirun -np 6 --host \
+    twosisters2,twosisters2,twosisters2,twosisters,twosisters,twosisters \
+    -x BADSSERVER=twosisters2:50505 \
+    /home/d3g293/ga-rapid/build_pr/global/testing/rapid_mpi.x > test.out
+
+#    valgrind --leak-check=yes --log-file=log.%p --error-limit=no \
+#    --track-origins=yes \
+
+
+

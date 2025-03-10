@@ -40,6 +40,7 @@
 
 #define TEST_RAPID 1
 #if USE_RAPID
+#define USE_FULL_DEVICE
 #include <rapid.h>
 mem_region_descriptor nill = (mem_region_descriptor)0;
 rapid_handle _rapid_handle;
@@ -1536,6 +1537,7 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
     char *name = NULL;
     void *memory = NULL;
     reg_entry_t *reg_entry = NULL;
+    int istatus;
 
 #if DEBUG
     fprintf(stderr, "[%d] _comex_malloc_local(size=%lu)\n",
@@ -1551,6 +1553,14 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
 #if USE_XRAPID
     memory = _shm_create_memdev(name, size, device);
 #else
+#if 1
+    /* mem_region_descriptor is not currently used anywhere */
+    mem_region_descriptor region;
+    istatus =  rapid_posix_memalign(_rapid_handle, &memory, 64, size + 256);
+    if (istatus) {
+      comex_error("_comex_malloc_local_memdev: failed to allocate region",-1);
+    }
+#else
     mem_region_descriptor region = rapid_create_region(_rapid_handle,name,
         size, 7);
     rapid_wbinvd(_rapid_handle);
@@ -1559,6 +1569,7 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
     if (status != FAM_NO_ERROR && status != FAM_UNSET) {
       comex_error("_comex_malloc_local_memdev: failed to allocate region",-1);
     }
+#endif
 #endif
 #if DEBUG && DEBUG_VERBOSE
     fprintf(stderr, "[%d] _comex_malloc_local registering "
@@ -1780,8 +1791,13 @@ int _comex_free_local_memdev(void *ptr)
         comex_error("_comex_free_local_memdev: shm_unlink", retval);
     }
 #else
+#if 1
+    rapid_free(_rapid_handle, ptr);
+#else
     rapid_release_region(reg_entry->region);
 #endif
+#endif
+
 
     /* delete the reg_cache entry */
     retval = reg_cache_delete(g_state.rank, ptr);
@@ -3279,6 +3295,7 @@ int comex_free_dev(void *ptr, comex_group_t group)
     world_ranks = _get_world_ranks(igroup);
     my_world_rank = world_ranks[igroup->rank];
     my_master = g_state.master[my_world_rank];
+    printf("p[%d] (comex_free_dev) Got to 1a\n",g_state.rank);
 
 #if DEBUG && DEBUG_VERBOSE
     fprintf(stderr, "[%d] comex_free_dev my_master=%d\n", g_state.rank, my_master);
@@ -3288,6 +3305,8 @@ int comex_free_dev(void *ptr, comex_group_t group)
     int is_node_ranks_packed = get_progress_rank_distribution_on_node();
     int smallest_rank_with_same_hostid = _smallest_world_rank_with_same_devid(igroup);
     int largest_rank_with_same_hostid = _largest_world_rank_with_same_devid(igroup);
+    printf("p[%d] (comex_free_dev) Got to 1b nsize: %d smll: %d lrg: %d num_pr: %d packec: %d\n",
+        g_state.rank, g_state.node_size, smallest_rank_with_same_hostid, largest_rank_with_same_hostid, num_progress_ranks_per_node, is_node_ranks_packed);
     is_notifier = g_state.rank == get_my_master_rank_with_same_hostid(g_state.rank,
         g_state.node_size, smallest_rank_with_same_hostid, largest_rank_with_same_hostid,
         num_progress_ranks_per_node, is_node_ranks_packed);
@@ -3306,27 +3325,33 @@ int comex_free_dev(void *ptr, comex_group_t group)
 #endif
     /* Determine if allocation is hosted on device */
     printf("p[%d] (comex_free_dev) Got to 2 ptr: %d\n",
-        g_state.rank,ptrs[igroup->rank]);
-    reg_entry = reg_cache_find(g_state.rank, ptrs[igroup->rank], 0);
-    printf("p[%d] (comex_free_dev) Got to 3\n",g_state.rank);
-    if (reg_entry != NULL) use_dev = reg_entry->use_dev;
+        g_state.rank,ptr);
     if (is_notifier) {
         rank_ptrs = malloc(sizeof(rank_ptr_t)*g_state.node_size);
     }
-
-    /* allocate receive buffer for exchange of pointers */
+       /* allocate receive buffer for exchange of pointers */
     ptrs = (void **)malloc(sizeof(void *) * igroup->size);
     COMEX_ASSERT(ptrs);
     ptrs[igroup->rank] = ptr;
 
 #if DEBUG && DEBUG_VERBOSE
-    fprintf(stderr, "[%d] comex_free_dev ptrs allocated and assigned\n",
+    fprintf(stderr, "[%d] comex_free ptrs allocated and assigned\n",
             g_state.rank);
 #endif
 
     /* exchange of pointers */
     status = MPI_Allgather(MPI_IN_PLACE, sizeof(void *), MPI_BYTE,
             ptrs, sizeof(void *), MPI_BYTE, igroup->comm);
+    COMEX_ASSERT(MPI_SUCCESS == status);
+
+    reg_entry = reg_cache_find(g_state.rank, ptrs[igroup->rank], 0);
+    printf("p[%d] (comex_free_dev) Got to 3\n",g_state.rank);
+    if (reg_entry != NULL) use_dev = reg_entry->use_dev;
+
+#if DEBUG && DEBUG_VERBOSE
+    fprintf(stderr, "[%d] comex_free ptrs exchanged\n", g_state.rank);
+#endif
+
     rapid_wbinvd(_rapid_handle);
     COMEX_ASSERT(MPI_SUCCESS == status);
 
@@ -3358,8 +3383,11 @@ int comex_free_dev(void *ptr, comex_group_t group)
         else if ((!use_dev && g_state.master[world_ranks[i]] == 
            g_state.master[get_my_master_rank_with_same_hostid(g_state.rank,
            g_state.node_size, smallest_rank_with_same_hostid, largest_rank_with_same_hostid,
-           num_progress_ranks_per_node, is_node_ranks_packed)]) || (use_dev
-           && g_state.dev_id[g_state.rank] == g_state.dev_id[world_ranks[i]]))
+           num_progress_ranks_per_node, is_node_ranks_packed)])
+#ifdef USE_FULL_DEVICE
+            || (use_dev && g_state.dev_id[g_state.rank] == g_state.dev_id[world_ranks[i]])
+#endif
+            )
 #if 0
 #if MASTER_IS_SMALLEST_SMP_RANK
         else if (g_state.master[world_ranks[i]] ==
@@ -3418,6 +3446,7 @@ int comex_free_dev(void *ptr, comex_group_t group)
     /* send ptrs to my master */
     /* first non-master rank in an SMP node sends the message to master */
     if (is_notifier) {
+    printf("p[%d] (comex_free_dev) Got to 6a\n",g_state.rank);
         nb_t *nb = NULL;
         int rank_ptrs_local_size = 0;
         int message_size = 0;
@@ -3434,12 +3463,18 @@ int comex_free_dev(void *ptr, comex_group_t group)
         header->local_address = NULL;
         header->rank = 0;
         header->length = reg_entries_local_count;
+    printf("p[%d] (comex_free_dev) Got to 6b\n",g_state.rank);
         (void)memcpy(message+sizeof(header_t), rank_ptrs, rank_ptrs_local_size);
         nb = nb_wait_for_handle();
+    printf("p[%d] (comex_free_dev) Got to 6c\n",g_state.rank);
         nb_recv(NULL, 0, my_master, nb); /* prepost ack */
+    printf("p[%d] (comex_free_dev) Got to 6d\n",g_state.rank);
         nb_send_header(message, message_size, my_master, nb);
+    printf("p[%d] (comex_free_dev) Got to 6e\n",g_state.rank);
         nb_wait_for_all(nb);
+    printf("p[%d] (comex_free_dev) Got to 6f\n",g_state.rank);
         free(rank_ptrs);
+    printf("p[%d] (comex_free_dev) Got to 6g\n",g_state.rank);
     }
     printf("p[%d] (comex_free_dev) Got to 7\n",g_state.rank);
 
@@ -5213,6 +5248,7 @@ STATIC int _largest_world_rank_with_same_hostid(comex_igroup_t *igroup)
  * charge of doing that is returned by this function */
 STATIC int _smallest_world_rank_with_same_devid(comex_igroup_t *igroup)
 {
+#ifdef USE_FULL_DEVICE
     int i = 0;
     int smallest = g_state.rank;
     int *world_ranks = _get_world_ranks(igroup);
@@ -5229,6 +5265,9 @@ STATIC int _smallest_world_rank_with_same_devid(comex_igroup_t *igroup)
     free(world_ranks);
 
     return smallest;
+#else
+    return _smallest_world_rank_with_same_hostid(igroup);
+#endif
 }
 
 
@@ -5236,6 +5275,7 @@ STATIC int _smallest_world_rank_with_same_devid(comex_igroup_t *igroup)
  * charge of doing that is returned by this function */
 STATIC int _largest_world_rank_with_same_devid(comex_igroup_t *igroup)
 {
+#ifdef USE_FULL_DEVICE
     int i = 0;
     int largest = g_state.rank;
     int *world_ranks = _get_world_ranks(igroup);
@@ -5252,6 +5292,9 @@ STATIC int _largest_world_rank_with_same_devid(comex_igroup_t *igroup)
     free(world_ranks);
 
     return largest;
+#else
+    return _largest_world_rank_with_same_hostid(igroup);
+#endif
 }
 #endif
 
@@ -6124,12 +6167,14 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
         int retval = 0;
         message_t *message_to_free = NULL;
 
-        printf("p[%d] (nb_wait_for_recv1) Got to 1 nb->recv_head: %p\n",
-            g_state.rank,nb->recv_head);
+        printf("p[%d] (nb_wait_for_recv1) Got to 1 nb->recv_head: %p need_free: %d\n",
+            g_state.rank,nb->recv_head, nb->recv_head->need_free);
         retval = MPI_Wait(&(nb->recv_head->request), &status);
+        printf("p[%d] (nb_wait_for_recv1) Got to 2\n", g_state.rank);
         CHECK_MPI_RETVAL(retval);
 
         if (NULL != nb->recv_head->stride) {
+        printf("p[%d] (nb_wait_for_recv1) Got to 3\n", g_state.rank);
             stride_t *stride = nb->recv_head->stride;
             COMEX_ASSERT(nb->recv_head->message);
             COMEX_ASSERT(stride);
@@ -6143,6 +6188,7 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
         }
 
         if (NULL != nb->recv_head->iov) {
+        printf("p[%d] (nb_wait_for_recv1) Got to 4\n", g_state.rank);
             int i = 0;
             char *message = nb->recv_head->message;
             int off = 0;
@@ -6156,7 +6202,9 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
             free(iov);
         }
 
+        printf("p[%d] (nb_wait_for_recv1) Got to 5\n", g_state.rank);
         if (nb->recv_head->need_free) {
+        printf("p[%d] (nb_wait_for_recv1) Got to 6\n", g_state.rank);
             free(nb->recv_head->message);
         }
 
@@ -6164,19 +6212,26 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
             retval = MPI_Type_free(&nb->recv_head->datatype);
             CHECK_MPI_RETVAL(retval);
         }
+        printf("p[%d] (nb_wait_for_recv1) Got to 7 message_to_free: %p\n",
+            g_state.rank,nb->recv_head);
 
         message_to_free = nb->recv_head;
         nb->recv_head = nb->recv_head->next;
+        printf("p[%d] (nb_wait_for_recv1) Got to 8 message_to_free: %p\n",
+            g_state.rank,message_to_free);
         free(message_to_free);
+        printf("p[%d] (nb_wait_for_recv1) Got to 9\n", g_state.rank);
 
         COMEX_ASSERT(nb->recv_size > 0);
         nb->recv_size -= 1;
         nb_count_recv_processed += 1;
         nb_count_event_processed += 1;
 
+        printf("p[%d] (nb_wait_for_recv1) Got to 10\n", g_state.rank);
         if (NULL == nb->recv_head) {
             nb->recv_tail = NULL;
         }
+        printf("p[%d] (nb_wait_for_recv1) Got to 11\n", g_state.rank);
     }
 }
 
@@ -6382,8 +6437,11 @@ STATIC void nb_put(void *src, void *dst, int bytes, int proc, nb_t *nb)
         reg_entry = reg_cache_find(proc, dst, bytes);
         COMEX_ASSERT(reg_entry);
 #if USE_RAPID
-        if (g_state.hostid[proc] == g_state.hostid[g_state.rank] ||
-            (reg_entry->use_dev && g_state.dev_id[proc] == g_state.dev_id[g_state.rank])) 
+        if (g_state.hostid[proc] == g_state.hostid[g_state.rank]
+#ifdef USE_FULL_DEVICE
+            || (reg_entry->use_dev && g_state.dev_id[proc] == g_state.dev_id[g_state.rank])
+#endif
+            ) 
 #else
         if (g_state.hostid[proc] == g_state.hostid[g_state.rank]) 
 #endif
@@ -6472,8 +6530,11 @@ STATIC void nb_get(void *src, void *dst, int bytes, int proc, nb_t *nb)
         /* get from SMP node */
         // if (g_state.hostid[proc] == g_state.hostid[g_state.rank]) 
 #if USE_RAPID
-        if (g_state.master[proc] == g_state.master[g_state.rank] ||
-            (reg_entry->use_dev && g_state.dev_id[proc] == g_state.dev_id[g_state.rank])) 
+        if (g_state.master[proc] == g_state.master[g_state.rank]
+#ifdef USE_FULL_DEVICE
+            || (reg_entry->use_dev && g_state.dev_id[proc] == g_state.dev_id[g_state.rank])
+#endif
+            )
 #else
         if (g_state.master[proc] == g_state.master[g_state.rank]) 
 #endif
@@ -6550,9 +6611,12 @@ STATIC void nb_acc(int datatype, void *scale,
         /* acc to same SMP node */
         // if (g_state.hostid[proc] == g_state.hostid[g_state.rank]) 
 #if USE_RAPID
-        if (g_state.master[proc] == g_state.master[g_state.rank] ||
-            (reg_entry->use_dev && (g_state.dev_id[proc] ==
-                                    g_state.dev_id[g_state.rank])))
+        if (g_state.master[proc] == g_state.master[g_state.rank]
+#ifdef USE_FULL_DEVICE
+            || (reg_entry->use_dev && (g_state.dev_id[proc] ==
+                                    g_state.dev_id[g_state.rank]))
+#endif
+            )
 #else
         if (g_state.master[proc] == g_state.master[g_state.rank]) 
 #endif
@@ -6678,8 +6742,12 @@ STATIC void nb_puts(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, dst, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]);
+#else
+      same_dev = same_node;
+#endif
     }
 #else
     same_node = g_state.hostid[proc] == g_state.hostid[g_state.rank];
@@ -6992,8 +7060,10 @@ STATIC void nb_gets(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, src, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = same_dev || (reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]));
+#endif
     }
 #else
     same_dev = g_state.hostid[proc] != g_state.hostid[g_state.rank];
@@ -7282,8 +7352,10 @@ STATIC void nb_accs(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, dst, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]);
+#endif
     }
 #else
     same_node = g_state.hostid[proc] == g_state.hostid[g_state.rank];
@@ -7521,8 +7593,10 @@ STATIC void nb_putv(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, iov->dst, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = same_dev || (reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]));
+#endif
     }
 #else
     same_dev = g_state.hostid[proc] != g_state.hostid[g_state.rank];
@@ -7638,8 +7712,10 @@ STATIC void nb_getv(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, iov->src, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = same_dev || (reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]));
+#endif
     }
 #else
     same_dev = g_state.hostid[proc] != g_state.hostid[g_state.rank];
@@ -7763,8 +7839,10 @@ STATIC void nb_accv(
       reg_entry_t *reg_entry = NULL;
       reg_entry = reg_cache_find(proc, iov->dst, 0);
       COMEX_ASSERT(reg_entry);
+#ifdef USE_FULL_DEVICE
       same_dev = same_dev || (reg_entry->use_dev && (g_state.dev_id[proc] ==
           g_state.dev_id[g_state.rank]));
+#endif
     }
 #else
     same_dev = g_state.hostid[proc] != g_state.hostid[g_state.rank];

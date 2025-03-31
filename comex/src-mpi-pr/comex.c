@@ -40,7 +40,7 @@
 
 #define TEST_RAPID 1
 #if USE_RAPID
-#define USE_FULL_DEVICE
+//#define USE_FULL_DEVICE
 #include <rapid.h>
 mem_region_descriptor nill = (mem_region_descriptor)0;
 rapid_handle _rapid_handle;
@@ -1555,7 +1555,8 @@ STATIC reg_entry_t* _comex_malloc_local_memdev(size_t size)
 #else
 #if 1
     /* mem_region_descriptor is not currently used anywhere */
-    mem_region_descriptor region;
+    mem_region_descriptor region = rapid_create_region(_rapid_handle,name,
+        size, 7);
     istatus =  rapid_posix_memalign(_rapid_handle, &memory, 64, size + 256);
     if (istatus) {
       comex_error("_comex_malloc_local_memdev: failed to allocate region",-1);
@@ -2684,7 +2685,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
     /* is this needed? */
     comex_barrier(group);
 
-    printf("p[%d] (comex_malloc_mem_dev) Got to 1\n",g_state.rank);
     igroup = comex_get_igroup_from_group(group);
     my_world_rank = _get_world_rank(igroup, igroup->rank);
     my_master = g_state.master[my_world_rank];
@@ -2718,7 +2718,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
         reg_cache_nullify(&my_reg);
     }
     else {
-    printf("p[%d] (comex_malloc_mem_dev) Got to 2\n",g_state.rank);
 #if USE_XRAPID
       idevice = device_dram;
 
@@ -2739,8 +2738,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
             g_state.rank);
 #endif
 
-    printf("p[%d] (comex_malloc_mem_dev) Got to 3 rank: %d buf: %p mapped: %p\n",
-        g_state.rank,my_reg.rank,my_reg.buf,my_reg.mapped);
     /* exchange buffer address via reg entries */
     rapid_flush_fence_consumer(_rapid_handle,&my_reg,(size_t)sizeof(my_reg));
     reg_entries[igroup->rank] = my_reg;
@@ -2748,7 +2745,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
             reg_entries, sizeof(reg_entry_t), MPI_BYTE, igroup->comm);
     rapid_wbinvd(_rapid_handle);
     COMEX_ASSERT(MPI_SUCCESS == status);
-    printf("p[%d] (comex_malloc_mem_dev) Got to 4\n",g_state.rank);
 
 #if DEBUG && DEBUG_VERBOSE
     fprintf(stderr, "[%d] comex_malloc allgather reg entries\n",
@@ -2778,7 +2774,9 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
         else if (g_state.hostid[reg_entries[i].rank]
                 == g_state.hostid[my_world_rank]
 #if USE_RAPID
+#ifdef USE_FULL_DEVICE
                 || reg_entries[i].dev_id == _my_rapid_device
+#endif
 #endif
                 )
         {
@@ -2798,8 +2796,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
                     reg_entries[i].name,
                     memory);
 #endif
-    printf("p[%d] (comex_malloc_mem_dev) Got to 5 i: %d rank: %d buf: %p mapped: %p\n",
-        g_state.rank,i,reg_entries[i].rank,reg_entries[i].buf,reg_entries[i].mapped,g_state.rank);
             (void)reg_cache_insert(
                     reg_entries[i].rank,
                     reg_entries[i].buf,
@@ -2818,7 +2814,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
                     reg_entries[i].dev_id
 #endif
                     );
-    printf("p[%d] (comex_malloc_mem_dev) Got to 6\n",g_state.rank);
             if (is_notifier && g_state.hostid[reg_entries[i].rank]
                 == g_state.hostid[my_world_rank]) {
                 /* does this need to be a memcpy?? */
@@ -2838,7 +2833,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
 #endif
         }
     }
-    printf("p[%d] (comex_malloc_mem_dev) Got to 7\n",g_state.rank);
     /* assign the ptr array to return to caller */
     for (i=0; i<igroup->size; ++i) {
         ptrs[i] = reg_entries[i].buf;
@@ -2858,7 +2852,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
         fprintf(stderr, "[%d] comex_malloc, reg_entries_local_count[%d]\n",
            g_state.rank, reg_entries_local_count); 
 #endif 
-    printf("p[%d] (comex_malloc_mem_dev) Got to 8\n",g_state.rank);
         message_size = sizeof(header_t) + reg_entries_local_size;
         message = malloc(message_size);
         COMEX_ASSERT(message);
@@ -2870,13 +2863,9 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
         header->length = reg_entries_local_count;
         (void)memcpy(message+sizeof(header_t), reg_entries_local, reg_entries_local_size);
         nb = nb_wait_for_handle();
-    printf("p[%d] (comex_malloc_mem_dev) Got to 9\n",g_state.rank);
         nb_recv(NULL, 0, my_master, nb); /* prepost ack */
-    printf("p[%d] (comex_malloc_mem_dev) Got to 10\n",g_state.rank);
         nb_send_header(message, message_size, my_master, nb);
-    printf("p[%d] (comex_malloc_mem_dev) Got to 11\n",g_state.rank);
         nb_wait_for_all(nb);
-    printf("p[%d] (comex_malloc_mem_dev) Got to 12\n",g_state.rank);
         free(reg_entries_local);
     }
 
@@ -2884,7 +2873,6 @@ int comex_malloc_mem_dev(void *ptrs[], size_t size, comex_group_t group)
 
     comex_barrier(group);
 
-    printf("p[%d] (comex_malloc_mem_dev) Got to 13\n",g_state.rank);
     return COMEX_SUCCESS;
 #endif
 }
@@ -3285,6 +3273,7 @@ int comex_free_dev(void *ptr, comex_group_t group)
     int use_dev = 0;
 
     comex_barrier(group);
+    printf("p[%d] (comex_free_dev) ptr: %p\n",g_state.rank,ptr);
 
 #if DEBUG
     fprintf(stderr, "[%d] comex_free_dev(ptr=%p, group=%d)\n", g_state.rank, ptr, group);
@@ -3358,7 +3347,6 @@ int comex_free_dev(void *ptr, comex_group_t group)
 #if DEBUG && DEBUG_VERBOSE
     fprintf(stderr, "[%d] comex_free_dev ptrs exchanged\n", g_state.rank);
 #endif
-    printf("p[%d] (comex_free_dev) Got to 4\n",g_state.rank);
 
     /* remove all pointers from registration cache */
     for (i=0; i<igroup->size; ++i) {
@@ -3380,12 +3368,12 @@ int comex_free_dev(void *ptr, comex_group_t group)
         }
         // else if (g_state.hostid[world_ranks[i]]
         //         == g_state.hostid[g_state.rank]) 
-        else if ((!use_dev && g_state.master[world_ranks[i]] == 
+        else if ((g_state.master[world_ranks[i]] == 
            g_state.master[get_my_master_rank_with_same_hostid(g_state.rank,
            g_state.node_size, smallest_rank_with_same_hostid, largest_rank_with_same_hostid,
            num_progress_ranks_per_node, is_node_ranks_packed)])
 #ifdef USE_FULL_DEVICE
-            || (use_dev && g_state.dev_id[g_state.rank] == g_state.dev_id[world_ranks[i]])
+            || (g_state.dev_id[g_state.rank] == g_state.dev_id[world_ranks[i]])
 #endif
             )
 #if 0
@@ -3427,6 +3415,8 @@ int comex_free_dev(void *ptr, comex_group_t group)
                     g_state.rank);
 #endif
 
+            printf("p[%d] (comex_free_dev) rank: %d ptr: %p\n",g_state.rank,
+                world_ranks[i],ptrs[i]);
             reg_cache_delete(world_ranks[i], ptrs[i]);
 
 #if DEBUG && DEBUG_VERBOSE
@@ -3744,6 +3734,7 @@ STATIC void _put_packed_handler(header_t *header, char *payload, int proc)
 #if DEBUG
     int i=0;
 #endif
+    int size;
 
 #if DEBUG
     fprintf(stderr, "[%d] _put_packed_handler rem=%p loc=%p rem_rank=%d len=%d\n",
@@ -3757,6 +3748,10 @@ STATIC void _put_packed_handler(header_t *header, char *payload, int proc)
     stride = (stride_t*)payload;
     COMEX_ASSERT(stride->stride_levels >= 0);
     COMEX_ASSERT(stride->stride_levels < COMEX_MAX_STRIDE_LEVEL);
+    size = 1;
+    if (stride->stride_levels > 0) size 
+      *= stride->stride[stride->stride_levels-1];
+    size *= stride->count[stride->stride_levels];
 
 #if DEBUG
     fprintf(stderr, "[%d] _put_packed_handler stride_levels=%d, count[0]=%d\n",
@@ -3794,23 +3789,25 @@ STATIC void _put_packed_handler(header_t *header, char *payload, int proc)
                 int size = bytes_remaining>max_message_size ?
                     max_message_size : bytes_remaining;
                 buf -= size;
-#if USE_RAPID
-                if (reg_entry->use_dev) {
-                  rapid_flush_fence_producer(_rapid_handle,buf,(size_t)size);
-                }
-#endif
                 server_recv(buf, size, proc);
-#if USE_RAPID
-                if (reg_entry->use_dev) {
-                  rapid_flush_fence_consumer(_rapid_handle,buf,(size_t)size);
-                }
-#endif
                 bytes_remaining -= size;
             } while (bytes_remaining > 0);
         }
 
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_consumer(_rapid_handle,
+              mapped_offset,(size_t)size);
+        }
+#endif
         unpack(packed_buffer, mapped_offset,
                 stride->stride, stride->count, stride->stride_levels);
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_producer(_rapid_handle,
+              mapped_offset,(size_t)size);
+        }
+#endif
 
         if ((unsigned)header->length > static_server_buffer_size) {
             free(packed_buffer);
@@ -3844,6 +3841,10 @@ STATIC void _put_datatype_handler(header_t *header, char *payload, int proc)
     COMEX_ASSERT(stride);
     COMEX_ASSERT(stride->stride_levels >= 0);
     COMEX_ASSERT(stride->stride_levels < COMEX_MAX_STRIDE_LEVEL);
+    size = 1;
+    if (stride->stride_levels > 0) size 
+      *= stride->stride[stride->stride_levels-1];
+    size *= stride->count[stride->stride_levels];
 
 #if DEBUG
     fprintf(stderr, "[%d] _put_datatype_handler stride_levels=%d, count[0]=%d\n",
@@ -3867,14 +3868,13 @@ STATIC void _put_datatype_handler(header_t *header, char *payload, int proc)
 
 #if USE_RAPID
     if (reg_entry->use_dev) {
-      MPI_Type_size(dst_type,&size);
-      rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)size);
+      rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)size);
     }
 #endif
     server_recv_datatype(mapped_offset, dst_type, proc);
 #if USE_RAPID
     if (reg_entry->use_dev) {
-      rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)size);
+      rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)size);
     }
 #endif
 
@@ -3956,13 +3956,13 @@ STATIC void _put_iov_handler(header_t *header, int proc)
 
 #if USE_RAPID
         if (reg_entry->use_dev) {
-          rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
+          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
         }
 #endif
         (void)memcpy(mapped_offset, &packed_buffer[packed_index], bytes);
 #if USE_RAPID
         if (reg_entry->use_dev) {
-          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
+          rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
         }
 #endif
         packed_index += bytes;
@@ -4027,6 +4027,7 @@ STATIC void _get_packed_handler(header_t *header, char *payload, int proc)
     char *packed_buffer = NULL;
     int packed_index = 0;
     stride_t *stride_src = (stride_t*)payload;
+    int size;
 
 #if DEBUG
     fprintf(stderr, "[%d] _get_packed_handler proc=%d\n", g_state.rank, proc);
@@ -4045,11 +4046,21 @@ STATIC void _get_packed_handler(header_t *header, char *payload, int proc)
     COMEX_ASSERT(stride_src->stride_levels >= 0);
     COMEX_ASSERT(stride_src->stride_levels < COMEX_MAX_STRIDE_LEVEL);
 
+    size = 1;
+    if (stride_src->stride_levels > 0) size 
+      *= stride_src->stride[stride_src->stride_levels-1];
+    size *= stride_src->count[stride_src->stride_levels];
+
     reg_entry = reg_cache_find(
             header->rank, header->remote_address, header->length);
     COMEX_ASSERT(reg_entry);
     mapped_offset = _get_offset_memory(reg_entry, header->remote_address);
 
+#if USE_RAPID
+    if (reg_entry->use_dev) {
+      rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)size);
+    }
+#endif
     packed_buffer = pack(mapped_offset,
             stride_src->stride, stride_src->count, stride_src->stride_levels,
             &packed_index
@@ -4063,14 +4074,9 @@ STATIC void _get_packed_handler(header_t *header, char *payload, int proc)
         char *buf = packed_buffer + packed_index;
         int bytes_remaining = packed_index;
         do {
-            int size = bytes_remaining>max_message_size ?
+            size = bytes_remaining>max_message_size ?
                 max_message_size : bytes_remaining;
             buf -= size;
-#if USE_RAPID
-            if (reg_entry->use_dev) {
-              rapid_flush_fence_consumer(_rapid_handle,buf,(size_t)size);
-            }
-#endif
             server_send(buf, size, proc);
             bytes_remaining -= size;
         } while (bytes_remaining > 0);
@@ -4087,6 +4093,7 @@ STATIC void _get_datatype_handler(header_t *header, char *payload, int proc)
     void *mapped_offset = NULL;
     stride_t *stride_src = NULL;
     int ierr;
+    int size;
 
 #if DEBUG
     int i;
@@ -4107,6 +4114,12 @@ STATIC void _get_datatype_handler(header_t *header, char *payload, int proc)
     COMEX_ASSERT(stride_src);
     COMEX_ASSERT(stride_src->stride_levels >= 0);
     COMEX_ASSERT(stride_src->stride_levels < COMEX_MAX_STRIDE_LEVEL);
+
+    size = 1;
+    if (stride_src->stride_levels > 0) size 
+      *= stride_src->stride[stride_src->stride_levels-1];
+    size *= stride_src->count[stride_src->stride_levels];
+
 
 #if DEBUG
     for (i=0; i<stride_src->stride_levels; ++i) {
@@ -4129,8 +4142,6 @@ STATIC void _get_datatype_handler(header_t *header, char *payload, int proc)
 
 #if USE_RAPID
     if (reg_entry->use_dev) {
-      int size;
-      MPI_Type_size(src_type,&size);
       rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)size);
     }
 #endif
@@ -4213,10 +4224,15 @@ STATIC void _get_iov_handler(header_t *header, int proc)
         COMEX_ASSERT(reg_entry);
         mapped_offset = _get_offset_memory(reg_entry, src[i]);
 
-        (void)memcpy(&packed_buffer[packed_index], mapped_offset, bytes);
 #if USE_RAPID
         if (use_dev) {
           rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
+        }
+#endif
+        (void)memcpy(&packed_buffer[packed_index], mapped_offset, bytes);
+#if USE_RAPID
+        if (use_dev) {
+          rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
         }
 #endif
         packed_index += bytes;
@@ -4298,17 +4314,7 @@ STATIC void _acc_handler(header_t *header, char *scale, int proc)
             do {
                 int size = bytes_remaining>max_message_size ?
                     max_message_size : bytes_remaining;
-#if USE_RAPID
-                if (reg_entry->use_dev) {
-                  rapid_flush_fence_producer(_rapid_handle,buf,(size_t)size);
-                }
-#endif
                 server_recv(buf, size, proc);
-#if USE_RAPID
-                if (reg_entry->use_dev) {
-                  rapid_flush_fence_consumer(_rapid_handle,buf,(size_t)size);
-                }
-#endif
                 buf += size;
                 bytes_remaining -= size;
             } while (bytes_remaining > 0);
@@ -4317,11 +4323,35 @@ STATIC void _acc_handler(header_t *header, char *scale, int proc)
 
     if (COMEX_ENABLE_ACC_SELF || COMEX_ENABLE_ACC_SMP) {
         sem_wait(semaphores[header->rank]);
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,
+              (size_t)header->length);
+        }
+#endif
         _acc(acc_type, header->length, mapped_offset, acc_buffer, scale);
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_producer(_rapid_handle,mapped_offset,
+              (size_t)header->length);
+        }
+#endif
         sem_post(semaphores[header->rank]);
     }
     else {
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,
+              (size_t)header->length);
+        }
+#endif
         _acc(acc_type, header->length, mapped_offset, acc_buffer, scale);
+#if USE_RAPID
+        if (reg_entry->use_dev) {
+          rapid_flush_fence_producer(_rapid_handle,mapped_offset,
+              (size_t)header->length);
+        }
+#endif
     }
 
     if (use_eager) {
@@ -4412,7 +4442,7 @@ STATIC void _acc_packed_handler(header_t *header, char *payload, int proc)
     mapped_offset = _get_offset_memory(reg_entry, header->remote_address);
 #if USE_RAPID
     if (reg_entry->use_dev) {
-      rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)header->length);
+      rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)header->length);
     }
 #endif
 
@@ -4478,7 +4508,7 @@ STATIC void _acc_packed_handler(header_t *header, char *payload, int proc)
     }
 #if USE_RAPID
     if (reg_entry->use_dev) {
-      rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)header->length);
+      rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)header->length);
     }
 #endif
     if (COMEX_ENABLE_ACC_SELF || COMEX_ENABLE_ACC_SMP) {
@@ -4597,13 +4627,13 @@ STATIC void _acc_iov_handler(header_t *header, char *scale, int proc)
 
 #if USE_RAPID
         if (reg_entry->use_dev) {
-          rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
+          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
         }
 #endif
         _acc(acc_type, bytes, mapped_offset, &packed_buffer[packed_index], scale);
 #if USE_RAPID
         if (reg_entry->use_dev) {
-          rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
+          rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
         }
 #endif
         packed_index += bytes;
@@ -6167,14 +6197,10 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
         int retval = 0;
         message_t *message_to_free = NULL;
 
-        printf("p[%d] (nb_wait_for_recv1) Got to 1 nb->recv_head: %p need_free: %d\n",
-            g_state.rank,nb->recv_head, nb->recv_head->need_free);
         retval = MPI_Wait(&(nb->recv_head->request), &status);
-        printf("p[%d] (nb_wait_for_recv1) Got to 2\n", g_state.rank);
         CHECK_MPI_RETVAL(retval);
 
         if (NULL != nb->recv_head->stride) {
-        printf("p[%d] (nb_wait_for_recv1) Got to 3\n", g_state.rank);
             stride_t *stride = nb->recv_head->stride;
             COMEX_ASSERT(nb->recv_head->message);
             COMEX_ASSERT(stride);
@@ -6188,7 +6214,6 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
         }
 
         if (NULL != nb->recv_head->iov) {
-        printf("p[%d] (nb_wait_for_recv1) Got to 4\n", g_state.rank);
             int i = 0;
             char *message = nb->recv_head->message;
             int off = 0;
@@ -6202,9 +6227,7 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
             free(iov);
         }
 
-        printf("p[%d] (nb_wait_for_recv1) Got to 5\n", g_state.rank);
         if (nb->recv_head->need_free) {
-        printf("p[%d] (nb_wait_for_recv1) Got to 6\n", g_state.rank);
             free(nb->recv_head->message);
         }
 
@@ -6212,26 +6235,19 @@ STATIC void nb_wait_for_recv1(nb_t *nb)
             retval = MPI_Type_free(&nb->recv_head->datatype);
             CHECK_MPI_RETVAL(retval);
         }
-        printf("p[%d] (nb_wait_for_recv1) Got to 7 message_to_free: %p\n",
-            g_state.rank,nb->recv_head);
 
         message_to_free = nb->recv_head;
         nb->recv_head = nb->recv_head->next;
-        printf("p[%d] (nb_wait_for_recv1) Got to 8 message_to_free: %p\n",
-            g_state.rank,message_to_free);
         free(message_to_free);
-        printf("p[%d] (nb_wait_for_recv1) Got to 9\n", g_state.rank);
 
         COMEX_ASSERT(nb->recv_size > 0);
         nb->recv_size -= 1;
         nb_count_recv_processed += 1;
         nb_count_event_processed += 1;
 
-        printf("p[%d] (nb_wait_for_recv1) Got to 10\n", g_state.rank);
         if (NULL == nb->recv_head) {
             nb->recv_tail = NULL;
         }
-        printf("p[%d] (nb_wait_for_recv1) Got to 11\n", g_state.rank);
     }
 }
 
@@ -6407,12 +6423,14 @@ STATIC void nb_wait_all()
 
 STATIC void nb_put(void *src, void *dst, int bytes, int proc, nb_t *nb)
 {
+    reg_entry_t *reg_entry = NULL;
     COMEX_ASSERT(NULL != src);
     COMEX_ASSERT(NULL != dst);
     COMEX_ASSERT(bytes > 0);
     COMEX_ASSERT(proc >= 0);
     COMEX_ASSERT(proc < g_state.size);
     COMEX_ASSERT(NULL != nb);
+    reg_entry = reg_cache_find(proc, dst, bytes);
 
 #if DEBUG
     printf("[%d] nb_put(src=%p, dst=%p, bytes=%d, proc=%d, nb=%p)\n",
@@ -6425,17 +6443,24 @@ STATIC void nb_put(void *src, void *dst, int bytes, int proc, nb_t *nb)
             if (fence_array[g_state.master[proc]]) {
                 _fence_master(g_state.master[proc]);
             }
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,dst,(size_t)bytes);
+            }
+#endif
             (void)memcpy(dst, src, bytes);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,dst,(size_t)bytes);
+            }
+#endif
             return;
         }
     }
 
     if (COMEX_ENABLE_PUT_SMP) {
         /* put to SMP node */
-        reg_entry_t *reg_entry = NULL;
         void *mapped_offset = NULL;
-        reg_entry = reg_cache_find(proc, dst, bytes);
-        COMEX_ASSERT(reg_entry);
 #if USE_RAPID
         if (g_state.hostid[proc] == g_state.hostid[g_state.rank]
 #ifdef USE_FULL_DEVICE
@@ -6452,8 +6477,19 @@ STATIC void nb_put(void *src, void *dst, int bytes, int proc, nb_t *nb)
                 _fence_master(g_state.master[proc]);
             }
 
+            COMEX_ASSERT(reg_entry);
             mapped_offset = _get_offset_memory(reg_entry, dst);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
+            }
+#endif
             (void)memcpy(mapped_offset, src, bytes);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
+            }
+#endif
             return;
         }
     }
@@ -6504,6 +6540,7 @@ STATIC void nb_put(void *src, void *dst, int bytes, int proc, nb_t *nb)
 
 STATIC void nb_get(void *src, void *dst, int bytes, int proc, nb_t *nb)
 {
+    reg_entry_t *reg_entry = NULL;
     COMEX_ASSERT(NULL != src);
     COMEX_ASSERT(NULL != dst);
     COMEX_ASSERT(bytes > 0);
@@ -6511,22 +6548,31 @@ STATIC void nb_get(void *src, void *dst, int bytes, int proc, nb_t *nb)
     COMEX_ASSERT(proc < g_state.size);
     COMEX_ASSERT(NULL != nb);
 
+
+    reg_entry = reg_cache_find(proc, src, bytes);
     if (COMEX_ENABLE_GET_SELF) {
         /* get from self */
         if (g_state.rank == proc) {
             if (fence_array[g_state.master[proc]]) {
                 _fence_master(g_state.master[proc]);
             }
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,src,(size_t)bytes);
+            }
+#endif
             (void)memcpy(dst, src, bytes);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,src,(size_t)bytes);
+            }
+#endif
             return;
         }
     }
 
     if (COMEX_ENABLE_GET_SMP) {
-        reg_entry_t *reg_entry = NULL;
         void *mapped_offset = NULL;
-        reg_entry = reg_cache_find(proc, src, bytes);
-        COMEX_ASSERT(reg_entry);
         /* get from SMP node */
         // if (g_state.hostid[proc] == g_state.hostid[g_state.rank]) 
 #if USE_RAPID
@@ -6544,8 +6590,19 @@ STATIC void nb_get(void *src, void *dst, int bytes, int proc, nb_t *nb)
                 _fence_master(g_state.master[proc]);
             }
 
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,mapped_offset,(size_t)bytes);
+            }
+#endif
+            COMEX_ASSERT(reg_entry);
             mapped_offset = _get_offset_memory(reg_entry, src);
             (void)memcpy(dst, mapped_offset, bytes);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,mapped_offset,(size_t)bytes);
+            }
+#endif
             return;
         }
     }
@@ -6583,12 +6640,14 @@ STATIC void nb_get(void *src, void *dst, int bytes, int proc, nb_t *nb)
 STATIC void nb_acc(int datatype, void *scale,
         void *src, void *dst, int bytes, int proc, nb_t *nb)
 {
+    reg_entry_t *reg_entry = NULL;
     COMEX_ASSERT(NULL != src);
     COMEX_ASSERT(NULL != dst);
     COMEX_ASSERT(bytes > 0);
     COMEX_ASSERT(proc >= 0);
     COMEX_ASSERT(proc < g_state.size);
     COMEX_ASSERT(NULL != nb);
+    reg_entry = reg_cache_find(proc, dst, bytes);
 
     if (COMEX_ENABLE_ACC_SELF) {
         /* acc to self */
@@ -6597,17 +6656,24 @@ STATIC void nb_acc(int datatype, void *scale,
                 _fence_master(g_state.master[proc]);
             }
             sem_wait(semaphores[proc]);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,dst,bytes);
+            }
+#endif
             _acc(datatype, bytes, dst, src, scale);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,dst,bytes);
+            }
+#endif
             sem_post(semaphores[proc]);
             return;
         }
     }
 
     if (COMEX_ENABLE_ACC_SMP) {
-        reg_entry_t *reg_entry = NULL;
         void *mapped_offset = NULL;
-        reg_entry = reg_cache_find(proc, dst, bytes);
-        COMEX_ASSERT(reg_entry);
         /* acc to same SMP node */
         // if (g_state.hostid[proc] == g_state.hostid[g_state.rank]) 
 #if USE_RAPID
@@ -6626,9 +6692,20 @@ STATIC void nb_acc(int datatype, void *scale,
                 _fence_master(g_state.master[proc]);
             }
 
+            COMEX_ASSERT(reg_entry);
             mapped_offset = _get_offset_memory(reg_entry, dst);
             sem_wait(semaphores[proc]);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_consumer(_rapid_handle,mapped_offset,bytes);
+            }
+#endif
             _acc(datatype, bytes, mapped_offset, src, scale);
+#if USE_RAPID
+            if (reg_entry->use_dev) {
+              rapid_flush_fence_producer(_rapid_handle,mapped_offset,bytes);
+            }
+#endif
             sem_post(semaphores[proc]);
             return;
         }

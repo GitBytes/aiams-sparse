@@ -346,7 +346,6 @@ int comex_group_create(
                 int remote_leader = pid_list[remote_ldr_pos];
                 MPI_Comm peer_comm = *comm_parent;
                 int high = (local_ldr_pos<remote_ldr_pos)?0:1;
-                printf("p[%d] remote_leader: %d\n",g_state.rank,remote_leader);
                 status = MPI_Intercomm_create(
                         comm, 0, peer_comm, remote_leader, tag, &comm1);
                 COMEX_ASSERT(MPI_SUCCESS == status);

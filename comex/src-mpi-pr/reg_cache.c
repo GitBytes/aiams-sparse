@@ -615,11 +615,6 @@ reg_cache_delete(int rank, void *buf)
     }
 
     status = reg_entry_destroy(rank, runner);
-    if (reg_cache_find(rank, buf, 0) == NULL) {
-      printf("p[%d] (reg_cache_delete) buf: %p rank: %d is deleted\n",wrank,buf,rank);
-    } else {
-      printf("p[%d] (reg_cache_delete) buf: %p rank: %d still present\n",wrank,buf,rank);
-    }
 
     return status;
 }

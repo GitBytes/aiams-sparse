@@ -147,8 +147,6 @@ static int get_my_master_rank_with_same_hostid(int rank, int split_group_size,
       }
     }
 #endif
-    printf("p[%d] (get_my_master_rank_with_same_hostid) my_master: %d\n",
-        rank,my_master);
    return my_master;
 }
 

@@ -320,11 +320,9 @@ void pnga_initialize()
     Integer  i, j,nproc, nnode, zero;
     int bytes;
     GA_Internal_Threadsafe_Lock();
-    int wrank;
 #ifdef MSG_COMMS_MPI
         MPI_Comm comm;
 #endif
-        MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
     if(GAinitialized)
     {
@@ -2493,14 +2491,10 @@ logical pnga_allocate(Integer g_a)
   Integer blk[MAXDIM];
   Integer grp_me=GAme, grp_nproc=GAnproc;
   Integer block_size = 0;
-  int wrank;
-  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
   _ga_sync_begin = 1; _ga_sync_end=1; /*remove any previous sync masking*/
   if (GA[ga_handle].ndim == -1)
     pnga_error("Insufficient data to create global array",0);
-
-  printf("p[%d] (allocate) Got to 1\n",wrank);
 
   p_handle = (Integer)GA[ga_handle].p_handle;
   if (p_handle == (Integer)GA_Init_Proc_Group) {
@@ -2520,7 +2514,6 @@ logical pnga_allocate(Integer g_a)
   ndim = GA[ga_handle].ndim;
   for (i=0; i<ndim; i++) width[i] = (C_Integer)GA[ga_handle].width[i];
 
-  printf("p[%d] (allocate) Got to 2\n",wrank);
   /* The data distribution has not been specified by the user. Create
      default distribution */
   if (GA[ga_handle].mapc == NULL && GA[ga_handle].distr_type == REGULAR) {
@@ -2548,7 +2541,6 @@ logical pnga_allocate(Integer g_a)
        ddb(ndim, dims, PGRP_LIST[p_handle].map_nproc, blk, pe);
 #endif
     else
-  printf("p[%d] (allocate) Got to 3\n",wrank);
        if (GA[ga_handle].num_rstrctd == 0) {
          /* Data is normally distributed on processors */
 #if OLD_DISTRIBUTION
@@ -2691,7 +2683,6 @@ logical pnga_allocate(Integer g_a)
       offset += GA[ga_handle].num_blocks[i];
     }
   }
-  printf("p[%d] (allocate) Got to 4\n",wrank);
 
   GAstat.numcre ++;
 
@@ -2738,7 +2729,6 @@ logical pnga_allocate(Integer g_a)
   } else {
     mem_size = block_size * GA[ga_handle].elemsize;
   }
-  printf("p[%d] (allocate) Got to 5\n",wrank);
   GA[ga_handle].id = INVALID_MA_HANDLE;
   GA[ga_handle].size = (C_Long)mem_size;
   /* if requested, enforce limits on memory consumption */
@@ -2755,22 +2745,18 @@ logical pnga_allocate(Integer g_a)
      }
   }else status = 1;
 
-  printf("p[%d] (allocate) Got to 6\n",wrank);
   if (status) {
     if (GA[ga_handle].mem_dev_set) {
-  printf("p[%d] (allocate) Got to 6a\n",wrank);
       status = !gai_get_devmem(GA[ga_handle].name, GA[ga_handle].ptr,mem_size,
           GA[ga_handle].type, &GA[ga_handle].id, p_handle,
           GA[ga_handle].mem_dev_set, GA[ga_handle].mem_dev);
     } else {
-  printf("p[%d] (allocate) Got to 6b\n",wrank);
       status = !gai_getmem(GA[ga_handle].name, GA[ga_handle].ptr,mem_size,
           GA[ga_handle].type, &GA[ga_handle].id, p_handle);
     }
   } else {
      GA[ga_handle].ptr[grp_me]=NULL;
   }
-  printf("p[%d] (allocate) Got to 7\n",wrank);
 
   pnga_pgroup_sync(p_handle);
   if (status) {
@@ -2782,7 +2768,6 @@ logical pnga_allocate(Integer g_a)
     pnga_destroy(g_a);
     status = FALSE;
   }
-  printf("p[%d] (allocate) Got to 8\n",wrank);
   return status;
 }
 
@@ -3304,10 +3289,7 @@ char *base;
 long diff, item_size;  
 Integer *adjust;
 int i, nproc,grp_me=GAme;
-int wrank;
-    MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
-printf("p[%d] (gai_get_shmem) Got to 1\n",wrank);
     if (grp_id > 0) {
        nproc  = PGRP_LIST[grp_id].map_nproc;
        grp_me = PGRP_LIST[grp_id].map_proc_list[GAme];
@@ -3336,15 +3318,12 @@ printf("p[%d] (gai_get_shmem) Got to 1\n",wrank);
        
     /* use ARMCI_Malloc_group for groups if proc group is not world group
        or mirror group */
-printf("p[%d] (gai_get_shmem) Got to 2\n",wrank);
 #ifdef MSG_COMMS_MPI
     if (grp_id > 0) {
-printf("p[%d] (gai_get_shmem) Got to 3\n",wrank);
        status = ARMCI_Malloc_group((void**)ptr_arr, (armci_size_t)bytes,
 				   &PGRP_LIST[grp_id].group);
     } else {
 #endif
-printf("p[%d] (gai_get_shmem) Got to 4\n",wrank);
       status = ARMCI_Malloc((void**)ptr_arr, (armci_size_t)bytes);
 #ifdef MSG_COMMS_MPI
     }
@@ -3368,12 +3347,10 @@ printf("p[%d] (gai_get_shmem) Got to 4\n",wrank);
     adjust[grp_me] = (diff > 0) ? item_size - diff : 0;
     *adj = adjust[grp_me];
 
-printf("p[%d] (gai_get_shmem) Got to 5\n",wrank);
     if (grp_id > 0)
        pnga_pgroup_gop(grp_id, pnga_type_f2c(MT_F_INT), adjust, nproc, "+");
     else
        pnga_gop(pnga_type_f2c(MT_F_INT), adjust, nproc, "+");
-printf("p[%d] (gai_get_shmem) Got to 6\n",wrank);
     
     for(i=0;i<nproc;i++){
        ptr_arr[i] = adjust[i] + (char*)ptr_arr[i];
@@ -3397,18 +3374,12 @@ int gai_getmem(char* name, char **ptr_arr, C_Long bytes, int type, long *id,
 	       int grp_id)
 {
 #ifdef AVOID_MA_STORAGE
-int wrank;
-  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
-
-  printf("p[%d] (gai_getmem) Got to 1\n",wrank);
    return gai_get_shmem(ptr_arr, bytes, type, id, grp_id);
 #else
 Integer handle = INVALID_MA_HANDLE, index;
 Integer nproc=GAnproc, grp_me=GAme, item_size = GAsizeofM(type);
 C_Long nelem;
 char *ptr = (char*)0;
-int wrank;
-  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
    if (grp_id > 0) {
      nproc  = PGRP_LIST[grp_id].map_nproc;
@@ -3417,7 +3388,6 @@ int wrank;
  
    if(gai_uses_shm(grp_id)) return gai_get_shmem(ptr_arr, bytes, type, id, grp_id);
    else{
-  printf("p[%d] (gai_getmem) Got to 2\n",wrank);
      nelem = bytes/((C_Long)item_size) + 1;
      if(bytes)
         if(MA_alloc_get(type, nelem, name, &handle, &index)){
@@ -3896,8 +3866,6 @@ logical pnga_destroy(Integer g_a)
 {
 Integer ga_handle = GA_OFFSET + g_a, grp_id, grp_me=GAme;
 int local_sync_begin,local_sync_end;
-  int wrank;
-  MPI_Comm_rank(MPI_COMM_WORLD,&wrank);
 
     local_sync_begin = _ga_sync_begin; local_sync_end = _ga_sync_end;
     _ga_sync_begin = 1; _ga_sync_end=1; /*remove any previous masking*/
@@ -3978,9 +3946,7 @@ int local_sync_begin,local_sync_end;
           if (GA[ga_handle].mem_dev_set) {
             ARMCI_Free_memdev(GA[ga_handle].ptr[GAme]-GA[ga_handle].id);
           } else {
-          printf("p[%d] (destroy) Got to 1\n",wrank);
             ARMCI_Free(GA[ga_handle].ptr[GAme] - GA[ga_handle].id);
-          printf("p[%d] (destroy) Got to 2\n",wrank);
           }
 #ifndef AVOID_MA_STORAGE
       }else{

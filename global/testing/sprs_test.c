@@ -2981,7 +2981,7 @@ int main(int argc, char **argv) {
   /**
    * Test different data types
    */
-#if 0
+#if 1
   if (me == 0) {
     printf("\nTesting matrices of type int\n");
   }

@@ -14,3 +14,8 @@ cmake -DGA_RUNTIME:STRING="MPI_PROGRESS_RANK" \
       -DGA_TEST_NPROCS=5 \
       ..
 ```
+
+To run code on a typical configuration using the progress ranks runtime,
+configure to run on 2 nodes each using 3 processors for a total of 6 processors.
+The executable will actually use 4 processors to run the application and will
+reserve 2 processors, one on each node, to handle communication between nodes.
